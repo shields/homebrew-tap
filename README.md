@@ -16,30 +16,52 @@ limitations under the License.
 
 # Shields’s Homebrew tap
 
-Homebrew packages for macOS utilities. Formula updates arrive as pull requests
-from release automation in each source repository. Required checks verify the
-formula and bottle before GitHub merges the update.
+Homebrew packages for command-line utilities and macOS apps. A scheduled
+workflow in this tap notices new release tags of ghist and freshl and opens a
+pull request for each. The release pipelines of mute-on-lock and Typeface/Off
+open their own pull requests. Required checks verify each changed formula or
+cask against its source release before GitHub merges the update.
 
-Typeface/Off releases add `Casks/typefaceoff.rb` with the SHA-256 of the
-notarized disk image. Once the first cask update merges, install it with
-`brew install --cask shields/tap/typefaceoff` and update it with
-`brew upgrade --cask shields/tap/typefaceoff`. `make test-cask` audits a changed
-cask and checks that it pins the immutable release's disk image.
+| Package                                       | Kind                                            |
+| --------------------------------------------- | ----------------------------------------------- |
+| [mute-on-lock](https://msrl.dev/mute-on-lock) | Bottled for Apple silicon macOS, with a service |
+| [ghist](https://msrl.dev/ghist)               | Built from source with Homebrew’s Rust          |
+| [freshl](https://msrl.dev/freshl)             | Built from source with Homebrew’s Rust          |
+| Typeface/Off (cask)                           | Notarized disk image                            |
 
-For development, install Bun and Homebrew, then run `make ci-setup` and
-`make lint test`. `make setup`, `make test-bottle`, and `make test-cask`
-register the local repository as `shields/tap` when it is untapped and copy the
-checked-out formula and cask into the tap used by Homebrew. This ensures that
-local tests and CI test the working tree.
+A formula appears in the tap when the pull request for its first release merges.
 
 ```sh
+brew install shields/tap/ghist
+brew install shields/tap/freshl
 brew install shields/tap/mute-on-lock
 brew services start shields/tap/mute-on-lock
+brew install --cask shields/tap/typefaceoff
 ```
 
-Run `brew update` and `brew upgrade shields/tap/mute-on-lock` to get a release,
-then `brew services restart shields/tap/mute-on-lock` to run it. The source
-project owns versioning, bottle builds, and release assets.
+Run `brew update` and `brew upgrade` to get a release, then
+`brew services restart shields/tap/mute-on-lock` to run a new mute-on-lock. Each
+source project owns its versioning. Every Homebrew build reports its version and
+source revision with `--version`.
+
+For development, install Go (the version in `go.mod`), Bun, and Homebrew, then
+run `make ci-setup` and `make lint test`. The release tooling is the Go program
+in `cmd/release-tools`; `make test` runs its tests (`go test -race ./...`) and
+the shell tests without installing anything. `make setup`, `make test-bottle`,
+`make test-cask`, and `make test-formulae` register the local repository as
+`shields/tap` when it is untapped and copy the checked-out formulae and cask
+into the tap used by Homebrew. This ensures that local tests and CI test the
+working tree. `make test-bottle` qualifies mute-on-lock and `make test-cask`
+audits a changed Typeface/Off cask and checks that it pins the immutable
+release’s disk image. `make test-formulae` installs and removes the pulled
+formulae that changed since `origin/main`, uncommitted changes included, or all
+of them when anything outside `Formula/` and `Casks/` changed or
+`TAP_TEST_ALL=1`, and needs `GH_TOKEN` (any GitHub token that can read public
+repositories) when it selects a formula. Set `TAP_BASE_REF` to compare with
+another revision.
+
+How a version reaches the tap, the pull request checks, and the setup that they
+need are described in [docs/releases.md](docs/releases.md).
 
 Copyright © 2026 Michael Shields. Licensed under Apache-2.0; see
 [LICENSE](LICENSE).

@@ -14,6 +14,9 @@
 
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
+SHELL_SCRIPTS := tools/*.sh internal/formulatest/testdata/fake.sh
+GO_TOOL := go tool -modfile=tools/lint/go.mod
+GO_SOURCES := cmd internal
 
 .PHONY: setup ci-setup setup-tap build lint fmt test run
 setup: setup-tap
@@ -33,28 +36,37 @@ build: lint
 lint: actions-lock-verify-local
 	./tools/check-notices.sh
 	bunx --no-install prettier --check .
-	shellcheck tools/*.sh
-	shfmt -d tools/*.sh
+	shellcheck --external-sources --source-path=SCRIPTDIR $(SHELL_SCRIPTS)
+	shfmt -d $(SHELL_SCRIPTS)
+	set -euo pipefail; unformatted="$$($(GO_TOOL) gofumpt -l $(GO_SOURCES))"; \
+		if [[ -n $$unformatted ]]; then echo "Needs gofumpt:" >&2; echo "$$unformatted" >&2; exit 1; fi
+	go vet ./...
+	$(GO_TOOL) golangci-lint run ./...
 	./tools/style.sh
 	if [[ -d .github/workflows ]]; then zizmor --persona pedantic --strict-collection .; fi
 
 fmt:
 	bunx --no-install prettier --write .
-	shfmt -w tools/*.sh
+	shfmt -w $(SHELL_SCRIPTS)
+	$(GO_TOOL) gofumpt -w $(GO_SOURCES)
 	./tools/style.sh --fix
 
 test:
+	go test -race ./...
 	./tools/test-version.sh
 	./tools/test-verification.sh
 	./tools/test-cask-fixture.sh
 
-.PHONY: test-bottle test-cask
+.PHONY: test-bottle test-cask test-formulae
 
 test-bottle: setup-tap
 	./tools/test-bottle.sh
 
 test-cask: setup-tap
 	./tools/test-cask.sh
+
+test-formulae: setup-tap
+	go run ./cmd/release-tools test-formulae
 
 run: test
 

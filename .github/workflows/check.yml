@@ -4,7 +4,8 @@
 name: Check
 on:
   push:
-    branches: ["**"]
+    # Release branches are checked by their pull requests, which auto-merge waits for.
+    branches-ignore: ["release/**"]
   pull_request:
 permissions:
   contents: read
@@ -21,6 +22,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: tools/lint/go.sum
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: 1.4.3
@@ -32,6 +37,10 @@ jobs:
       - run: make test-cask
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: make test-formulae
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_BASE_REF: ${{ github.ref == 'refs/heads/main' && 'HEAD^' || '' }}
   security:
     name: Check workflow security
     runs-on: ubuntu-26.04

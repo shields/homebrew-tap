@@ -20,11 +20,23 @@ Use [right-answers](https://github.com/shields/right-answers), especially
 `ci.md`, as the canonical source of shared conventions. Homebrew owns Ruby
 style.
 
-Use `make setup`, `make lint`, `make fmt`, and `make test`. Release automation
-opens formula and cask PRs; required checks must pass before auto-merge. Bottles
-must match the published executable checksum and identify the tested source
-commit. Published artifacts are immutable, and formula and cask versions must
-never decrease.
+Use `make setup`, `make lint`, `make fmt`, and `make test`. The release tooling
+is a Go program, `cmd/release-tools`, on the standard library only; its linters
+come from the separate module `tools/lint` through `go tool -modfile`. Release
+automation opens formula and cask PRs; required checks must pass before
+auto-merge. Published artifacts are immutable, and formula and cask versions
+must never decrease. The flow, contracts, and owner setup of the pulled formulae
+are in [docs/releases.md](docs/releases.md).
+
+Two release models coexist. Pushed: the mute-on-lock bottle and the Typeface/Off
+cask come from their own release pipelines, which open the PRs. Bottles must
+match the published executable checksum and identify the tested source commit.
+Pulled: the scheduled `bump` workflow opens formula PRs for the newest tags of
+ghist and freshl. Source-only formulae must build from the tag archive of the
+tested commit and report its revision. The `guard` check verifies the release
+PRs of both models and passes every other PR.
+
+`make test` is mock-only: it runs `go test -race ./...` and the shell tests.
 
 `make test-bottle` qualifies the published bottle on a clean Homebrew
 installation. It installs, starts, stops, and removes the formula, and refuses
@@ -40,3 +52,9 @@ must be immutable, its asset digest must equal the cask's checksum, and
 release checks the image's signature, notarization, and contents before
 publishing it, and Homebrew enforces the checksum on download. CI runs it after
 `make test-bottle`.
+
+`make test-formulae` qualifies the pulled formulae that changed since
+`TAP_BASE_REF` (default `origin/main`), or all of them with `TAP_TEST_ALL=1`. It
+refuses an existing installation, builds from source, and checks that
+`--version` names the commit of the tag. It uses real Homebrew and needs
+`GH_TOKEN`. CI runs it after `make test-cask`.
