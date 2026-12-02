@@ -377,6 +377,19 @@ func TestSelection(t *testing.T) {
 	}
 }
 
+func TestNonRegularFormulaFails(t *testing.T) {
+	t.Parallel()
+	a := newTap(t)
+	a.fixture("ghist", v1)
+	a.base()
+	a.must(os.Remove(filepath.Join(a.dir, "Formula", "ghist.rb")))
+	a.must(os.Symlink(a.dir, filepath.Join(a.dir, "Formula", "ghist.rb")))
+	a.commit()
+
+	a.requireError(a.run(), "Formula/ghist.rb is not a regular file")
+	a.requireCalls()
+}
+
 func TestMissingBase(t *testing.T) {
 	t.Parallel()
 	a := newTap(t)

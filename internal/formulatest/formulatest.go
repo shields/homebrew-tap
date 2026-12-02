@@ -141,6 +141,7 @@ func (r *runner) selectedFormulae(ctx context.Context) ([]string, error) {
 		case info.Mode().IsRegular():
 			names = append(names, match[1])
 		default:
+			return nil, fmt.Errorf("%s is not a regular file", path)
 		}
 	}
 	if outside {

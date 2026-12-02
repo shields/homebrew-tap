@@ -132,7 +132,12 @@ of `make test`. It selects the pulled formulae that changed (all of them when
 anything outside `Formula/` and `Casks/` changed or `TAP_TEST_ALL=1`; changes to
 `Formula/mute-on-lock.rb` and `Casks/` select nothing, as `make test-bottle` and
 `make test-cask` own them). A git failure other than a missing base ref fails
-the run, and so does a missing base ref when it is needed. For each formula it:
+the run, and so does a missing base ref when it is needed. On a push to `main`,
+CI compares with the head of the last successful push run of `Check` on `main`,
+so a formula whose run failed or was cancelled stays selected until a run
+passes; it tests all of them when there is no such run or its commit is not an
+ancestor, and then checks versions against the commit before the push. For each
+formula it:
 
 - checks that the version is not a downgrade from the merge base with
   `TAP_BASE_REF`;
@@ -165,6 +170,12 @@ In this tap:
   approvals), in ruleset 24866922. Do not make the App a bypass actor: without
   the pull request requirement, a leaked App key could push a commit that passed
   the checks on another branch straight to `main`, which never runs the guard.
+- Add a second branch ruleset that restricts updates to every branch except
+  `main` and `release/**`, with repository admins and the Renovate app as bypass
+  actors. The App then writes only `release/` branches, whose pull requests the
+  guard checks. Without it, a leaked App key can push to the branch of another
+  open pull request, such as Renovate’s, and auto-merge lands the push. Leave
+  `main` out, because merging a pull request updates it.
 - Turn off “require branches to be up to date”: the tap has no merge queue, and
   each release pull request touches a different file. The guard job fails on the
   pull request that introduces it, because the base commit lacks the program;
@@ -198,12 +209,12 @@ In each source repository:
   fails with GitHub’s message; merge the pull request by hand. The required
   checks keep a fresh release pull request out of that state.
 - The guard stops a leaked App key from changing tooling or formulae outside a
-  release, provided that the ruleset requires pull requests. It sees the author
-  and branch of a pull request, not who pushed its commits, so the key can still
-  push to the branch of another open pull request that has auto-merge armed,
-  such as Renovate’s. It does not make source repositories untrusted: a
-  compromised source repository, or anyone who can create its `v0.` tags, can
-  publish a malicious formula.
+  release, provided that the rulesets require pull requests on `main` and
+  restrict updates to other branches. The key can still enable auto-merge on an
+  open pull request, which then merges its author’s content once the checks
+  pass. The guard does not make source repositories untrusted: a compromised
+  source repository, or anyone who can create its `v0.` tags, can publish a
+  malicious formula.
 - GitHub disables scheduled workflows of a public repository after 60 days
   without repository activity. If every project has been quiet that long,
   re-enable `Bump` in the Actions tab, or a later release is never pulled.
@@ -224,9 +235,9 @@ In each source repository:
 - A `Check release PR` run that fails on a GitHub error is not retried, and
   `bump` does not trigger it again: re-run the failed job. Its message says
   “rejected” even then.
-- Closing a release pull request does not hold the version back: the next `bump`
-  run opens it again. Disable the `Bump` workflow, or tag a newer version, to
-  stop that.
+- Closing a release pull request, or turning off its auto-merge, does not hold
+  the version back: the next `bump` run opens it again or re-enables auto-merge.
+  Disable the `Bump` workflow, or tag a newer version, to stop that.
 - A Typeface/Off release pull request that changes the cask beyond its `version`
   and `sha256` lines, such as with a new `depends_on`, fails the guard. Make
   that change first in a pull request by a person.
