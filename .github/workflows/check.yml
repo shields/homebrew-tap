@@ -31,7 +31,7 @@ jobs:
           cache-dependency-path: tools/lint/go.sum
       - uses: oven-sh/setup-bun@v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: make ci-setup
       - run: make actions-lock-install
         env:
