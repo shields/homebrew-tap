@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 cask "typefaceoff" do
-  version "0.20261214.1"
-  sha256 "325659900841c08467f52c6dc6329dd95e6d2f5628848eb43d4eb4682733613c"
+  version "0.20261217.1"
+  sha256 "4641249c285ecf2ecf70edb597803c5436551cb4075bf3b5d2f94be6393195b5"
 
   url "https://github.com/shields/typefaceoff/releases/download/v#{version}/TypefaceOff-#{version}.dmg"
   name "Typeface/Off"
