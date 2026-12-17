@@ -4,21 +4,21 @@
 class Ghist < Formula
   desc "Opinionated git log replacement with a Unicode graph"
   homepage "https://msrl.dev/ghist"
-  url "https://github.com/shields/ghist/archive/refs/tags/v0.20261210.2.tar.gz"
-  sha256 "1072ea2111d82ef00f16fb0840a964c18904ccdd21683aa94a66f0aa09ec8159"
+  url "https://github.com/shields/ghist/archive/refs/tags/v0.20261217.2.tar.gz"
+  sha256 "537e2200dc8f9506b054f2da48cb0f73ca3ada3c1ae844ebec0c1872059cc9f2"
   license "Apache-2.0"
 
   depends_on "rust" => :build
   uses_from_macos "git"
 
   def install
-    ENV["GHIST_BUILD_VERSION"] = "#{version} (c7a279449ed748746502161580c112733ac2d360)"
+    ENV["GHIST_BUILD_VERSION"] = "#{version} (b3b1dbc399eb2787e4022b4faf295b4848207198)"
     system "cargo", "install", *std_cargo_args
     generate_completions_from_executable(bin/"ghist", "--completions", shells: [:bash, :zsh])
   end
 
   test do
-    assert_equal "#{version} (c7a279449ed748746502161580c112733ac2d360)", shell_output("#{bin}/ghist --version").strip
+    assert_equal "#{version} (b3b1dbc399eb2787e4022b4faf295b4848207198)", shell_output("#{bin}/ghist --version").strip
     assert_match "#compdef ghist", (zsh_completion/"_ghist").read
     assert_match "ghist", (bash_completion/"ghist").read
 
