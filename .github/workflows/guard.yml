@@ -18,6 +18,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # List the changed files of the pull request.
+      attestations: read # Verify the attestation of a bottle manifest.
     steps:
       - uses: actions/checkout@v7.0.1
         with:

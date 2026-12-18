@@ -1,9 +1,11 @@
 // Copyright © 2026 Michael Shields
 // SPDX-License-Identifier: Apache-2.0
 
-// Package bump implements the bump subcommand: for each pulled project it
-// opens, or finds, the tap pull request that moves the formula to the
-// project's newest tag, and enables auto-merge on it.
+// Package bump implements the bump and bottle-plan subcommands. For each pulled
+// project, bump opens, or finds, the tap pull request that moves the formula to
+// the project's newest tag with the bottle block of its tap release, and
+// enables auto-merge on it; bottle-plan selects the newest tags whose bottles
+// the Bottle workflow builds.
 package bump
 
 import (
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"msrl.dev/homebrew-tap/internal/actions"
+	"msrl.dev/homebrew-tap/internal/bottle"
 	"msrl.dev/homebrew-tap/internal/formula"
 	"msrl.dev/homebrew-tap/internal/github"
 	"msrl.dev/homebrew-tap/internal/release"
@@ -60,15 +63,15 @@ type graphQLResponse struct {
 
 type bumper struct {
 	job *actions.Job
-	// tap writes to the tap repository and src reads the public source
-	// repositories.
+	// tap reads the tap repository and, in bump, writes to it; src reads the
+	// public source repositories and the tap's bottle releases.
 	tap, src *github.Client
 	tapName  string
 }
 
 // Run implements the bump subcommand. GH_TOKEN is the token that writes to
-// the tap, GITHUB_TOKEN the one that reads the source repositories, and
-// GITHUB_REPOSITORY the tap.
+// the tap, GITHUB_TOKEN the one that reads the source repositories and the
+// tap's bottle releases, and GITHUB_REPOSITORY the tap.
 func Run(ctx context.Context, job *actions.Job) error {
 	return runFor(ctx, job, release.Pulled)
 }
@@ -152,7 +155,24 @@ func (b *bumper) bump(ctx context.Context, name string) error {
 // main behind.
 func (b *bumper) propose(ctx context.Context, name, newest, title string, existing *pull, older []pull) error {
 	tag := version.Tag(newest)
-	text, err := release.Render(ctx, b.src, name, tag)
+	source, err := release.Render(ctx, b.src, name, tag)
+	if err != nil {
+		return err
+	}
+	_, published, err := bottle.Lookup(ctx, b.src, b.tapName, name, newest)
+	if err != nil {
+		return err
+	}
+	if !published {
+		b.job.Log.Printf("%s: waiting for release %s with the bottles of %s", name, bottle.ReleaseTag(name, newest), newest)
+
+		return nil
+	}
+	m, _, err := bottle.FetchManifest(ctx, b.src, b.tapName, source)
+	if err != nil {
+		return err
+	}
+	text, err := bottle.Formula(source, b.tapName, m)
 	if err != nil {
 		return err
 	}

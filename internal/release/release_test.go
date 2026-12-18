@@ -4,6 +4,8 @@
 package release_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
 
@@ -40,10 +42,16 @@ func TestRender(t *testing.T) {
 	srv.Source("ghist", tag, commit, archive)
 	client := github.New(srv.APIURL(), srv.ServerURL(), githubtest.SourceToken)
 
-	got, err := release.Render(t.Context(), client, "ghist", tag)
+	source, err := release.Render(t.Context(), client, "ghist", tag)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sum := sha256.Sum256(archive)
+	if source.Name != "ghist" || source.Version != "0.20261010.1" || source.Revision != commit ||
+		source.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Errorf("Render identity = %+v", source)
+	}
+	got := source.Formula
 	if want := githubtest.Rendered("ghist", tag, commit, archive); got != want {
 		t.Errorf("Render =\n%s\nwant\n%s", got, want)
 	}

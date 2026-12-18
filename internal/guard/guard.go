@@ -8,6 +8,7 @@ package guard
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"strings"
 
 	"msrl.dev/homebrew-tap/internal/actions"
+	"msrl.dev/homebrew-tap/internal/bottle"
 	"msrl.dev/homebrew-tap/internal/formula"
 	"msrl.dev/homebrew-tap/internal/github"
 	"msrl.dev/homebrew-tap/internal/release"
@@ -43,6 +45,7 @@ func reject(format string, args ...any) error {
 
 // Run implements the guard subcommand. It reads GITHUB_REPOSITORY and
 // PR_NUMBER, PR_AUTHOR, PR_HEAD_REF, and PR_HEAD_SHA of the pull request.
+// TAP_GH names the gh program that verifies attestations (default gh).
 func Run(ctx context.Context, job *actions.Job) error {
 	tap, err := job.RequireEnv("GITHUB_REPOSITORY")
 	if err != nil {
@@ -110,7 +113,7 @@ func Run(ctx context.Context, job *actions.Job) error {
 		return reject("cannot read %s at %s: %w", path, headSHA, err)
 	}
 	if name != caskName {
-		want, expectedErr := expected(ctx, client, name, releaseVersion)
+		want, expectedErr := expected(ctx, client, cmp.Or(job.Getenv("TAP_GH"), "gh"), tap, name, releaseVersion)
 		if expectedErr != nil {
 			return reject("%w", expectedErr)
 		}
@@ -177,14 +180,33 @@ type pullRequest struct {
 }
 
 // expected returns the formula that the release of name at releaseVersion
-// requires: the rendering for a pulled project, and the formula asset of the
-// project's own release for the bottled one.
-func expected(ctx context.Context, client *github.Client, name, releaseVersion string) ([]byte, error) {
+// requires: for a pulled project, the rendering with the bottle block of its
+// verified bottle release in tap, and for the bottled one, the formula asset of
+// the project's own release.
+func expected(ctx context.Context, client *github.Client, gh, tap, name, releaseVersion string) ([]byte, error) {
 	tag := version.Tag(releaseVersion)
 	if name == bottled {
 		return client.Download(ctx, "shields/"+name+"/releases/download/"+tag+"/"+name+".rb")
 	}
-	text, err := release.Render(ctx, client, name, tag)
+	source, err := release.Render(ctx, client, name, tag)
+	if err != nil {
+		return nil, err
+	}
+	rel, published, err := bottle.Lookup(ctx, client, tap, name, releaseVersion)
+	if err != nil {
+		return nil, err
+	}
+	if !published {
+		return nil, fmt.Errorf("release %s is not published", bottle.ReleaseTag(name, releaseVersion))
+	}
+	m, manifest, err := bottle.FetchManifest(ctx, client, tap, source)
+	if err != nil {
+		return nil, err
+	}
+	if err = bottle.Verify(ctx, gh, tap, rel, m, manifest); err != nil {
+		return nil, err
+	}
+	text, err := bottle.Formula(source, tap, m)
 
 	return []byte(text), err
 }

@@ -3,12 +3,14 @@
 
 // Package formulatest implements the test-formulae subcommand: it selects the
 // pulled formulae that a change affects and checks each one against the commit
-// of its tag by building, testing, and uninstalling it with Homebrew.
+// of its tag with Homebrew. It pours the bottle when the formula has one, then
+// builds from source, and tests and uninstalls each installation.
 package formulatest
 
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -197,17 +199,72 @@ func (r *runner) testFormula(ctx context.Context, name string) error {
 	if err = r.brew(ctx, "audit", "--strict", "--formula", tapFormula); err != nil {
 		return err
 	}
+	installed := installation{name: name, tapFormula: tapFormula, candidate: candidate, revision: revision}
+	if formula.HasBottle(text) {
+		// Homebrew pours the bottle of an older macOS on a newer one.
+		if err = r.brew(ctx, "install", tapFormula); err != nil {
+			return err
+		}
+		if err = r.checkPoured(ctx, tapFormula); err != nil {
+			return err
+		}
+		if err = r.checkAndUninstall(ctx, installed); err != nil {
+			return err
+		}
+	}
 	if err = r.brew(ctx, "install", "--build-from-source", tapFormula); err != nil {
 		return err
 	}
-	if err = r.checkInstalled(ctx, name, tapFormula, candidate, revision); err != nil {
+
+	return r.checkAndUninstall(ctx, installed)
+}
+
+// installation is a formula that test-formulae has installed and the release
+// that it must identify.
+type installation struct {
+	name, tapFormula, candidate, revision string
+}
+
+func (r *runner) checkAndUninstall(ctx context.Context, i installation) error {
+	err := r.checkInstalled(ctx, i.name, i.tapFormula, i.candidate, i.revision)
+	if err != nil {
 		return err
 	}
-	if err = r.brew(ctx, "test", tapFormula); err != nil {
+	if err = r.brew(ctx, "test", i.tapFormula); err != nil {
 		return err
 	}
 
-	return r.brew(ctx, "uninstall", tapFormula)
+	return r.brew(ctx, "uninstall", i.tapFormula)
+}
+
+type brewKeg struct {
+	PouredFromBottle bool `json:"poured_from_bottle"`
+}
+
+type brewFormula struct {
+	Installed []brewKeg `json:"installed"`
+}
+
+// brewInfo is what brew info --json=v2 reports.
+type brewInfo struct {
+	Formulae []brewFormula `json:"formulae"`
+}
+
+func (r *runner) checkPoured(ctx context.Context, tapFormula string) error {
+	data, err := r.output(ctx, r.brewExe, "info", "--json=v2", tapFormula)
+	if err != nil {
+		return err
+	}
+	var info brewInfo
+	if err = json.Unmarshal([]byte(data), &info); err != nil {
+		return fmt.Errorf("brew info %s: %w", tapFormula, err)
+	}
+	if len(info.Formulae) != 1 || len(info.Formulae[0].Installed) != 1 ||
+		!info.Formulae[0].Installed[0].PouredFromBottle {
+		return fmt.Errorf("%s was not poured from a bottle", tapFormula)
+	}
+
+	return nil
 }
 
 // refuseInstalled fails when the formula is installed, because the test

@@ -83,6 +83,10 @@ func TestValidate(t *testing.T) {
 	if err := formula.Validate(valid, "example", tag, sum); err != nil {
 		t.Fatalf("valid formula rejected: %v", err)
 	}
+	const headBlock = "  head do\n    url \"https://github.com/shields/example.git\", branch: \"main\"\n  end\n\n  test {"
+	if err := formula.Validate(strings.Replace(valid, "  test {", headBlock, 1), "example", tag, sum); err != nil {
+		t.Errorf("formula with a head block rejected: %v", err)
+	}
 
 	for _, tc := range []struct{ name, old, replacement string }{
 		{"placeholder", `desc "Example"`, `desc "@@X@@"`},
@@ -99,6 +103,10 @@ func TestValidate(t *testing.T) {
 		{"no desc", `  desc "Example"` + "\n", ""},
 		{"second license", "  license", "  license \"MIT\"\n  license"},
 		{"no license", `  license "Apache-2.0"` + "\n", ""},
+		{"revision", "  test {", "  revision 1\n\n  test {"},
+		{"head url", "  test {", "  head \"https://github.com/shields/example.git\", branch: \"main\"\n\n  test {"},
+		{"livecheck", "  test {", "  livecheck do\n    url :stable\n  end\n\n  test {"},
+		{"no_autobump!", "  test {", "  no_autobump! because: :requires_manual_review\n\n  test {"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

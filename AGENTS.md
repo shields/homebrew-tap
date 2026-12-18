@@ -31,10 +31,11 @@ are in [docs/releases.md](docs/releases.md).
 Two release models coexist. Pushed: the mute-on-lock bottle and the Typeface/Off
 cask come from their own release pipelines, which open the PRs. Bottles must
 match the published executable checksum and identify the tested source commit.
-Pulled: the scheduled `bump` workflow opens formula PRs for the newest tags of
-ghist and freshl. Source-only formulae must build from the tag archive of the
-tested commit and report its revision. The `guard` check verifies the release
-PRs of both models and passes every other PR.
+Pulled: for the newest tags of ghist and freshl, the scheduled `bottle` workflow
+builds bottles from the tag archive, attests their manifest, and publishes them
+in an immutable tap release; the scheduled `bump` workflow then opens formula
+PRs with the bottle block. The builds must report the revision of the tag. The
+`guard` check verifies the release PRs of both models and passes every other PR.
 
 `make test` is mock-only: it runs `go test -race ./...` and the shell tests.
 
@@ -55,6 +56,7 @@ publishing it, and Homebrew enforces the checksum on download. CI runs it after
 
 `make test-formulae` qualifies the pulled formulae that changed since
 `TAP_BASE_REF` (default `origin/main`), or all of them with `TAP_TEST_ALL=1`. It
-refuses an existing installation, builds from source, and checks that
-`--version` names the commit of the tag. It uses real Homebrew and needs
-`GH_TOKEN`. CI runs it after `make test-cask`.
+refuses an existing installation, pours the bottle when the formula has one,
+builds from source, and checks each time that `--version` names the commit of
+the tag. It uses real Homebrew and needs `GH_TOKEN`. CI runs it after
+`make test-cask`.

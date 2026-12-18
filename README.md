@@ -16,20 +16,24 @@ limitations under the License.
 
 # Shields’s Homebrew tap
 
-Homebrew packages for command-line utilities and macOS apps. A scheduled
-workflow in this tap notices new release tags of ghist and freshl and opens a
-pull request for each. The release pipelines of mute-on-lock and Typeface/Off
-open their own pull requests. Required checks verify each changed formula or
-cask against its source release before GitHub merges the update.
+Homebrew packages for command-line utilities and macOS apps. Scheduled workflows
+in this tap notice new release tags of ghist and freshl, build their bottles,
+and open a pull request for each. The release pipelines of mute-on-lock and
+Typeface/Off open their own pull requests. Required checks verify each changed
+formula or cask against its source release before GitHub merges the update.
 
 | Package                                       | Kind                                            |
 | --------------------------------------------- | ----------------------------------------------- |
 | [mute-on-lock](https://msrl.dev/mute-on-lock) | Bottled for Apple silicon macOS, with a service |
-| [ghist](https://msrl.dev/ghist)               | Built from source with Homebrew’s Rust          |
-| [freshl](https://msrl.dev/freshl)             | Built from source with Homebrew’s Rust          |
+| [ghist](https://msrl.dev/ghist)               | Bottled for macOS 15 and later and Linux        |
+| [freshl](https://msrl.dev/freshl)             | Bottled for macOS 15 and later and Linux        |
 | Typeface/Off (cask)                           | Notarized disk image                            |
 
 A formula appears in the tap when the pull request for its first release merges.
+The ghist and freshl bottles are for Apple silicon with macOS 15 or later and
+for Linux on arm64 and x86_64; with a glibc older than 2.39, Homebrew installs
+its own to run them. On other Macs Homebrew builds them from source, which
+installs its `rust` formula.
 
 ```sh
 brew install shields/tap/ghist
@@ -54,11 +58,11 @@ into the tap used by Homebrew. This ensures that local tests and CI test the
 working tree. `make test-bottle` qualifies mute-on-lock and `make test-cask`
 audits a changed Typeface/Off cask and checks that it pins the immutable
 release’s disk image. `make test-formulae` installs and removes the pulled
-formulae that changed since `origin/main`, uncommitted changes included, or all
-of them when anything outside `Formula/` and `Casks/` changed or
-`TAP_TEST_ALL=1`, and needs `GH_TOKEN` (any GitHub token that can read public
-repositories) when it selects a formula. Set `TAP_BASE_REF` to compare with
-another revision.
+formulae that changed since `origin/main`, from the bottle when the formula has
+one and then from source, uncommitted changes included, or all of them when
+anything outside `Formula/` and `Casks/` changed or `TAP_TEST_ALL=1`, and needs
+`GH_TOKEN` (any GitHub token that can read public repositories) when it selects
+a formula. Set `TAP_BASE_REF` to compare with another revision.
 
 How a version reaches the tap, the pull request checks, and the setup that they
 need are described in [docs/releases.md](docs/releases.md).

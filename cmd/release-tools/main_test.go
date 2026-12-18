@@ -15,7 +15,7 @@ import (
 
 func TestRun(t *testing.T) {
 	t.Parallel()
-	const usage = "Usage: release-tools <bump|guard|test-formulae>"
+	const usage = "Usage: release-tools <bump|bottle-plan|guard|test-formulae>"
 	repository := map[string]string{"GITHUB_REPOSITORY": "shields/homebrew-tap"}
 	missingBase := map[string]string{"TAP_BASE_REF": "refs/heads/none"}
 	otherPull := map[string]string{
@@ -33,6 +33,7 @@ func TestRun(t *testing.T) {
 		{"unknown command", []string{"deploy"}, nil, 2, usage},
 		{"extra argument", []string{"bump", "now"}, nil, 2, usage},
 		{"bump", []string{"bump"}, repository, 1, "Missing GH_TOKEN"},
+		{"bottle-plan", []string{"bottle-plan"}, repository, 1, "Missing PLAN_DIR"},
 		{"guard", []string{"guard"}, repository, 1, "Missing PR_NUMBER"},
 		{"guard passes other pull requests", []string{"guard"}, otherPull, 0, ""},
 		{"test-formulae", []string{"test-formulae"}, missingBase, 1, "refs/heads/none"},

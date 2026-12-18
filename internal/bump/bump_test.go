@@ -95,6 +95,20 @@ func (f *fixture) requireLog(want ...string) {
 	}
 }
 
+// bottles serves the published bottle release of ghist at tag and returns the
+// formula that bump commits for it.
+func (f *fixture) bottles(tag string) string {
+	source := githubtest.RenderedSource("ghist", tag, commit, archive)
+	m := githubtest.Manifest(source)
+	data, err := json.Marshal(m)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.srv.Bottles(tap, "ghist-"+source.Version, githubtest.BottleRelease(m, data), data)
+
+	return githubtest.Bottled(tap, source, m)
+}
+
 func contentsPath(ref string) string {
 	return "/repos/" + tap + "/contents/Formula/ghist.rb?ref=" + ref
 }
@@ -115,6 +129,7 @@ func (f *fixture) serveUpdate() {
 		openPull(8, "feature", tap, nil),
 	)
 	f.srv.Source("ghist", updateTag, commit, archive)
+	f.bottles(updateTag)
 	f.srv.On("GET", "/repos/"+tap+"/git/ref/heads/"+updateBranch, githubtest.NotFound)
 	f.srv.On("GET", "/repos/"+tap+"/git/ref/heads/main", githubtest.Response{
 		Body: map[string]any{"object": map[string]string{"type": "commit", "sha": "main-tip"}},
@@ -151,6 +166,8 @@ func TestUpdate(t *testing.T) {
 		"GET /repos/shields/ghist/git/ref/tags/"+tag,
 		"GET /repos/shields/ghist/contents/packaging/homebrew/formula.rb.in?ref="+commit,
 		"GET web:/shields/ghist/archive/refs/tags/"+tag+".tar.gz",
+		"GET /repos/"+tap+"/releases/tags/ghist-"+newest,
+		"GET web:/"+tap+"/releases/download/ghist-"+newest+"/bottles.json",
 		"PATCH /repos/"+tap+"/pulls/5",
 		"DELETE /repos/"+tap+"/git/refs/heads/"+older,
 		"GET /repos/"+tap+"/git/ref/heads/"+branch,
@@ -162,40 +179,40 @@ func TestUpdate(t *testing.T) {
 		"POST /graphql",
 	)
 	calls := f.srv.Calls()
-	for _, i := range []int{0, 3, 4, 5} {
+	for _, i := range []int{0, 3, 4, 5, 6, 7} {
 		if got := calls[i].Header.Get("Authorization"); !calls[i].Web && got != "Bearer "+githubtest.SourceToken {
 			t.Errorf("%s read the source with %q", calls[i], got)
 		}
 	}
-	for _, i := range []int{1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14} {
+	for _, i := range []int{1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16} {
 		if got := calls[i].Header.Get("Authorization"); got != "Bearer "+githubtest.TapToken {
 			t.Errorf("%s wrote to the tap with %q", calls[i], got)
 		}
 	}
 
-	requireJSON(t, calls[10].Body, map[string]string{"ref": "refs/heads/" + branch, "sha": "main-tip"})
+	requireJSON(t, calls[12].Body, map[string]string{"ref": "refs/heads/" + branch, "sha": "main-tip"})
 	var put map[string]string
-	if err := json.Unmarshal(calls[12].Body, &put); err != nil {
+	if err := json.Unmarshal(calls[14].Body, &put); err != nil {
 		t.Fatal(err)
 	}
 	content, err := base64.StdEncoding.DecodeString(put["content"])
-	if err != nil || string(content) != githubtest.Rendered("ghist", tag, commit, archive) {
+	if err != nil || string(content) != f.bottles(tag) || !strings.Contains(string(content), "  bottle do\n") {
 		t.Errorf("committed %q, %v", content, err)
 	}
 	if put["branch"] != branch || put["message"] != "Update ghist to "+newest || put["sha"] != "" {
 		t.Errorf("commit request = %v", put)
 	}
-	requireJSON(t, calls[13].Body, map[string]string{
+	requireJSON(t, calls[15].Body, map[string]string{
 		"title": "Update ghist to " + newest, "head": branch, "base": "main",
 		"body": "Tag https://msrl.dev/ghist/releases/tag/" + tag,
 	})
 	var graphql struct {
 		Variables map[string]string `json:"variables"`
 	}
-	if err := json.Unmarshal(calls[14].Body, &graphql); err != nil || graphql.Variables["id"] != "node"+branch {
-		t.Errorf("auto-merge request = %s, %v", calls[14].Body, err)
+	if err := json.Unmarshal(calls[16].Body, &graphql); err != nil || graphql.Variables["id"] != "node"+branch {
+		t.Errorf("auto-merge request = %s, %v", calls[16].Body, err)
 	}
-	requireJSON(t, calls[6].Body, map[string]string{"state": "closed"})
+	requireJSON(t, calls[8].Body, map[string]string{"state": "closed"})
 }
 
 func TestWriteFailureStopsTheProject(t *testing.T) {
@@ -250,6 +267,7 @@ func TestNewFormula(t *testing.T) {
 	f.onMain("")
 	f.pulls()
 	f.srv.Source("ghist", tag, commit, archive)
+	f.bottles(tag)
 	f.srv.On("GET", "/repos/"+tap+"/git/ref/heads/release/ghist-0.20261010.1", githubtest.Response{})
 	f.srv.On("GET", contentsPath("release%2Fghist-0.20261010.1"), githubtest.NotFound)
 	f.srv.On("PUT", "/repos/"+tap+"/contents/Formula/ghist.rb", githubtest.Response{Status: http.StatusCreated})
@@ -332,11 +350,11 @@ func TestRerunFinishesAutoMerge(t *testing.T) {
 		tag    = "v0.20261010.1"
 		branch = "release/ghist-0.20261010.1"
 	)
-	rendered := githubtest.Rendered("ghist", tag, commit, archive)
 	f.tags(tag)
 	f.onMain("")
 	f.pulls(openPull(3, branch, tap, nil))
 	f.srv.Source("ghist", tag, commit, archive)
+	rendered := f.bottles(tag)
 	f.srv.On("GET", "/repos/"+tap+"/git/ref/heads/"+branch, githubtest.Response{})
 	f.srv.On("GET", contentsPath("release%2Fghist-0.20261010.1"), githubtest.Response{
 		Body: map[string]string{"sha": "blob", "content": wrap(base64.StdEncoding.EncodeToString([]byte(rendered)))},
@@ -369,6 +387,7 @@ func TestRerunUpdatesChangedCommit(t *testing.T) {
 	f.onMain("")
 	f.pulls(openPull(3, branch, tap, map[string]string{"merge_method": "squash"}))
 	f.srv.Source("ghist", tag, commit, archive)
+	f.bottles(tag)
 	f.srv.On("GET", "/repos/"+tap+"/git/ref/heads/"+branch, githubtest.Response{})
 	f.srv.On("GET", contentsPath("release%2Fghist-0.20261010.1"), githubtest.Response{
 		Body: map[string]string{"sha": "blob", "content": base64.StdEncoding.EncodeToString([]byte("stale"))},
@@ -408,5 +427,47 @@ func TestFailureDoesNotStopOtherProjects(t *testing.T) {
 	}
 	if got := f.srv.Log(); len(got) != 3 || !strings.Contains(got[1], "/shields/ghist/") {
 		t.Errorf("ghist was not processed after broken failed: %q", got)
+	}
+}
+
+func TestWaitsForTheBottles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serveUpdate()
+	f.srv.On("GET", "/repos/"+tap+"/releases/tags/ghist-"+newest, githubtest.NotFound)
+
+	if err := f.run("ghist"); err != nil {
+		t.Fatal(err)
+	}
+
+	requests := f.srv.Log()
+	if got := requests[len(requests)-1]; got != "GET /repos/"+tap+"/releases/tags/ghist-"+newest {
+		t.Errorf("requests continued without the bottles: %q", requests)
+	}
+	if !strings.Contains(f.out.String(), "waiting for release ghist-"+newest) {
+		t.Errorf("log = %q", f.out)
+	}
+}
+
+func TestRejectsAManifestOfAnotherSource(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serveUpdate()
+	source := githubtest.RenderedSource("ghist", updateTag, commit, archive)
+	m := githubtest.Manifest(source)
+	m.Revision = strings.Repeat("b", 40)
+	data, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.srv.Bottles(tap, "ghist-"+newest, githubtest.BottleRelease(m, data), data)
+
+	err = f.run("ghist")
+
+	if err == nil || !strings.Contains(err.Error(), "describes ghist "+newest+" ("+m.Revision) {
+		t.Errorf("error = %v", err)
+	}
+	if requests := f.srv.Log(); !strings.HasSuffix(requests[len(requests)-1], "/bottles.json") {
+		t.Errorf("requests continued after the failure: %q", requests)
 	}
 }

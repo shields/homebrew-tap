@@ -488,3 +488,65 @@ func TestCancellationStopsTheRun(t *testing.T) {
 	}
 	a.requireCalls()
 }
+
+func (a *tap) bottle(name string) {
+	a.t.Helper()
+	path := filepath.Join(a.dir, "Formula", name+".rb")
+	text, err := os.ReadFile(path)
+	a.must(err)
+	block := "  bottle do\n    sha256 cellar: :any, arm64_sequoia: \"" + strings.Repeat("d", 64) + "\"\n  end\n"
+	a.must(os.WriteFile(path, []byte(strings.Replace(string(text), "  resource", block+"  resource", 1)), 0o600))
+}
+
+func TestPoursABottledFormulaFirst(t *testing.T) {
+	t.Parallel()
+	a := newTap(t)
+	a.fixture("ghist", v1)
+	a.bottle("ghist")
+	a.commit()
+
+	if err := a.run("TAP_TEST_ALL=1"); err != nil {
+		t.Fatalf("%v\n%s", err, a.out)
+	}
+
+	a.requireCalls(
+		"list --versions shields/tap/ghist",
+		"audit --strict --formula shields/tap/ghist",
+		"install shields/tap/ghist",
+		"info --json=v2 shields/tap/ghist",
+		"--prefix shields/tap/ghist",
+		"test shields/tap/ghist",
+		"uninstall shields/tap/ghist",
+		"install --build-from-source shields/tap/ghist",
+		"--prefix shields/tap/ghist",
+		"test shields/tap/ghist",
+		"uninstall shields/tap/ghist",
+	)
+}
+
+func TestBottledFormulaBuiltFromSourceFails(t *testing.T) {
+	t.Parallel()
+	for name, info := range map[string]string{
+		"built":         `{"formulae":[{"installed":[{"poured_from_bottle":false}]}]}`,
+		"not installed": `{"formulae":[{"installed":[]}]}`,
+		"no formula":    `{"formulae":[]}`,
+		"not JSON":      `Error`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newTap(t)
+			a.fixture("ghist", v1)
+			a.bottle("ghist")
+			a.commit()
+			a.mock("info", info)
+
+			err := a.run("TAP_TEST_ALL=1")
+
+			want := "was not poured from a bottle"
+			if name == "not JSON" {
+				want = "brew info shields/tap/ghist"
+			}
+			a.requireError(err, want)
+		})
+	}
+}
