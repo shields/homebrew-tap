@@ -14,7 +14,7 @@
 
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
-SHELL_SCRIPTS := tools/*.sh internal/formulatest/testdata/fake.sh
+SHELL_SCRIPTS := tools/*.sh internal/formulatest/testdata/fake.sh internal/guard/testdata/gh.sh
 GO_TOOL := go tool -modfile=tools/lint/go.mod
 GO_SOURCES := cmd internal
 
@@ -56,6 +56,7 @@ test:
 	./tools/test-version.sh
 	./tools/test-verification.sh
 	./tools/test-cask-fixture.sh
+	./tools/test-bottle-tools.sh
 
 .PHONY: test-bottle test-cask test-formulae
 

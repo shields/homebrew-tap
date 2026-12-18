@@ -19,6 +19,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"msrl.dev/homebrew-tap/internal/bottle"
+	"msrl.dev/homebrew-tap/internal/release"
 )
 
 // The tokens that Env hands to the code under test as GH_TOKEN and
@@ -233,4 +236,64 @@ func (s *Server) Source(name, tag, commit string, archive []byte) {
 	s.On("GET", repository+"/git/ref/tags/"+tag, Response{Body: ref})
 	s.On("GET", repository+"/contents/packaging/homebrew/formula.rb.in?ref="+commit, Response{Body: Template(name)})
 	s.OnWeb("/shields/"+name+"/archive/refs/tags/"+tag+".tar.gz", Response{Body: archive})
+}
+
+// RenderedSource returns the identity and text of Rendered(name, tag, commit, archive).
+func RenderedSource(name, tag, commit string, archive []byte) release.Source {
+	sum := sha256.Sum256(archive)
+
+	return release.Source{
+		Name: name, Version: strings.TrimPrefix(tag, "v"), Revision: commit, SHA256: hex.EncodeToString(sum[:]),
+		Formula: Rendered(name, tag, commit, archive),
+	}
+}
+
+// Manifest returns a valid manifest of the bottles of source.
+func Manifest(source release.Source) bottle.Manifest {
+	m := bottle.Manifest{
+		Name: source.Name, Version: source.Version, Revision: source.Revision, SourceSHA256: source.SHA256,
+	}
+	for i, tag := range bottle.Tags {
+		m.Bottles = append(m.Bottles, bottle.Bottle{
+			Tag: tag, Cellar: "any_skip_relocation", SHA256: strings.Repeat(string(rune('1'+i)), 64),
+		})
+	}
+
+	return m
+}
+
+// BottleRelease is the tap release that the Bottle workflow publishes for a
+// manifest, as the REST API returns it.
+func BottleRelease(m bottle.Manifest, manifest []byte) bottle.Release {
+	sum := sha256.Sum256(manifest)
+	rel := bottle.Release{
+		TagName: bottle.ReleaseTag(m.Name, m.Version), Immutable: true, Author: bottle.Account{Login: bottle.Publisher},
+		Assets: []bottle.Asset{
+			{Name: bottle.ManifestAsset, State: "uploaded", Digest: "sha256:" + hex.EncodeToString(sum[:])},
+		},
+	}
+	for _, b := range m.Bottles {
+		rel.Assets = append(rel.Assets, bottle.Asset{
+			Name: bottle.File(m.Name, m.Version, b.Tag), State: "uploaded", Digest: "sha256:" + b.SHA256,
+		})
+	}
+
+	return rel
+}
+
+// Bottles serves rel and manifest as the bottle release tag in tap.
+func (s *Server) Bottles(tap, tag string, rel bottle.Release, manifest []byte) {
+	s.On("GET", "/repos/"+tap+"/releases/tags/"+tag, Response{Body: rel})
+	s.OnWeb("/"+tap+"/releases/download/"+tag+"/"+bottle.ManifestAsset, Response{Body: manifest})
+}
+
+// Bottled returns the formula that bump commits and guard expects for source
+// with the bottles of m in tap. It panics on a source without a license line.
+func Bottled(tap string, source release.Source, m bottle.Manifest) string {
+	text, err := bottle.Formula(source, tap, m)
+	if err != nil {
+		panic(err)
+	}
+
+	return text
 }

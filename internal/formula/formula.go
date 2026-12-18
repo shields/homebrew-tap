@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"msrl.dev/homebrew-tap/internal/version"
@@ -21,6 +22,13 @@ var (
 	// then takes back the plain checksum of a source archive or resource.
 	bottleLine       = regexp.MustCompile(`^\s*(bottle|root_url|sha256)\b`)
 	sourceSHA256Line = regexp.MustCompile(`^\s*sha256 "[0-9a-f]{64}"$`)
+	// beforeBottle lists the starts of the top-level components that brew style
+	// orders between license and the bottle block, which the tap inserts right
+	// after license.
+	beforeBottle = []string{
+		"  revision ", "  version_scheme ", "  compatibility_version ", `  head "`, "  head(",
+		"  stable do", "  livecheck do", "  no_autobump!",
+	}
 )
 
 // Path returns the path of a formula file in the tap.
@@ -64,7 +72,8 @@ func HasBottle(text string) bool {
 }
 
 // Validate checks a rendered formula of a release: no placeholder or bottle
-// left, no version line, exactly one source url, sha256, and homepage with the
+// left, no version line, no component that brew style orders between license
+// and the bottle block, exactly one source url, sha256, and homepage with the
 // expected text, and exactly one license and desc.
 func Validate(text, name, tag, sourceSHA256 string) error {
 	if strings.Contains(text, "@@") {
@@ -85,6 +94,10 @@ func Validate(text, name, tag, sourceSHA256 string) error {
 	for line := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(line, "  version ") {
 			return fmt.Errorf("The formula must not set a version: %s", line)
+		}
+		if slices.ContainsFunc(beforeBottle, func(prefix string) bool { return strings.HasPrefix(line, prefix) }) {
+			return fmt.Errorf("The formula must not have a component that brew style orders before "+
+				"the bottle block, which the tap inserts right after license: %s", line)
 		}
 		for i, rule := range rules {
 			if !strings.HasPrefix(line, rule.prefix) {

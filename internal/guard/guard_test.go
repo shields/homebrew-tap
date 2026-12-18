@@ -5,12 +5,20 @@ package guard_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"msrl.dev/homebrew-tap/internal/actions"
+	"msrl.dev/homebrew-tap/internal/bottle"
 	"msrl.dev/homebrew-tap/internal/githubtest"
 	"msrl.dev/homebrew-tap/internal/guard"
 )
@@ -43,8 +51,54 @@ type scenario struct {
 	// mainText replaces the formula text on main.
 	mainText string
 	// failing names the request that GitHub answers with an error: files, pull,
-	// head, main, or tag.
+	// head, main, tag, or release.
 	failing string
+	// bottles changes the manifest before the release is made from it, release
+	// changes the release, and manifest replaces the bottles.json it serves.
+	bottles  func(*bottle.Manifest)
+	release  func(*bottle.Release)
+	manifest []byte
+	// unpublished serves no bottle release.
+	unpublished bool
+	// gh is the gh program; empty means one that accepts every attestation.
+	gh string
+}
+
+var (
+	source   = githubtest.RenderedSource("ghist", "v"+released, commit, archive)
+	manifest = githubtest.Manifest(source)
+)
+
+func manifestJSON(t *testing.T, m bottle.Manifest) []byte {
+	t.Helper()
+	data, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return data
+}
+
+// fakeGH links a gh that appends its arguments to calls and exits with status.
+func fakeGH(t *testing.T, status int) (program, calls string) {
+	t.Helper()
+	// The script is committed and only linked: on Linux, executing a file that
+	// a parallel test's fork still holds open for writing fails with ETXTBSY
+	// (go.dev/issue/22315).
+	script, err := filepath.Abs(filepath.Join("testdata", "gh.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	program, calls = filepath.Join(dir, "gh"), filepath.Join(dir, "calls")
+	if err = os.Symlink(script, program); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "status"), []byte(strconv.Itoa(status)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return program, calls
 }
 
 func valid() scenario {
@@ -53,7 +107,7 @@ func valid() scenario {
 		branch:      "release/ghist-" + released,
 		files:       []file{{Filename: "Formula/ghist.rb", Status: "modified"}},
 		currentHead: headSHA,
-		head:        githubtest.Rendered("ghist", "v"+released, commit, archive),
+		head:        githubtest.Bottled(tap, source, manifest),
 		onMain:      previous,
 	}
 }
@@ -75,6 +129,10 @@ func (s scenario) run(t *testing.T) (*githubtest.Server, string, error) {
 	env["PR_AUTHOR"] = s.author
 	env["PR_HEAD_REF"] = s.branch
 	env["PR_HEAD_SHA"] = headSHA
+	env["TAP_GH"] = s.gh
+	if s.gh == "" {
+		env["TAP_GH"], _ = fakeGH(t, 0)
+	}
 	out := &bytes.Buffer{}
 	job := &actions.Job{Getenv: func(key string) string { return env[key] }, Log: log.New(out, "", 0)}
 
@@ -103,16 +161,34 @@ func (s scenario) run(t *testing.T) (*githubtest.Server, string, error) {
 		srv.On("GET", path+"main", githubtest.Response{Body: urlLine(name, s.onMain)})
 	}
 	srv.Source("ghist", "v"+released, commit, archive)
+	m := githubtest.Manifest(source)
+	m.Bottles = slices.Clone(m.Bottles)
+	if s.bottles != nil {
+		s.bottles(&m)
+	}
+	data := manifestJSON(t, m)
+	rel := githubtest.BottleRelease(m, data)
+	if s.manifest != nil {
+		data = s.manifest
+	}
+	if s.release != nil {
+		s.release(&rel)
+	}
+	srv.Bottles(tap, "ghist-"+released, rel, data)
+	if s.unpublished {
+		srv.On("GET", "/repos/"+tap+"/releases/tags/ghist-"+released, githubtest.NotFound)
+	}
 	srv.OnWeb("/shields/mute-on-lock/releases/download/v"+released+"/mute-on-lock.rb",
 		githubtest.Response{Body: urlLine("mute-on-lock", released)})
 	srv.OnWeb("/shields/mute-on-lock/releases/download/v"+previous+"/mute-on-lock.rb",
 		githubtest.Response{Body: urlLine("mute-on-lock", released)})
 	routes := map[string]string{
-		"files": "/repos/" + tap + "/pulls/12/files?per_page=100",
-		"pull":  "/repos/" + tap + "/pulls/12",
-		"head":  path + headSHA,
-		"main":  path + "main",
-		"tag":   "/repos/shields/ghist/git/ref/tags/v" + released,
+		"files":   "/repos/" + tap + "/pulls/12/files?per_page=100",
+		"pull":    "/repos/" + tap + "/pulls/12",
+		"head":    path + headSHA,
+		"main":    path + "main",
+		"tag":     "/repos/shields/ghist/git/ref/tags/v" + released,
+		"release": "/repos/" + tap + "/releases/tags/ghist-" + released,
 	}
 	if route, ok := routes[s.failing]; ok {
 		srv.On("GET", route, githubtest.Response{
@@ -247,6 +323,57 @@ func TestRejects(t *testing.T) {
 		"mute-on-lock another version": {mute(func(s *scenario) {
 			s.branch = "release/mute-on-lock-" + previous
 		}), "is not version"},
+		"no bottle release": {change(func(s *scenario) { s.unpublished = true }), "is not published"},
+		"draft bottle release": {change(func(s *scenario) {
+			s.release = func(r *bottle.Release) { r.Draft = true }
+		}), "is a draft"},
+		"mutable bottle release": {change(func(s *scenario) {
+			s.release = func(r *bottle.Release) { r.Immutable = false }
+		}), "is not immutable"},
+		"bottle release by the app": {change(func(s *scenario) {
+			s.release = func(r *bottle.Release) { r.Author.Login = "shields-homebrew-tap[bot]" }
+		}), "was created by shields-homebrew-tap[bot]"},
+		"bottle release with another tag": {change(func(s *scenario) {
+			s.release = func(r *bottle.Release) { r.TagName = "ghist-" + previous }
+		}), "has the tag"},
+		"extra asset": {change(func(s *scenario) {
+			s.release = func(r *bottle.Release) { r.Assets = append(r.Assets, bottle.Asset{Name: "x", State: "uploaded"}) }
+		}), "has 5 assets"},
+		"renamed asset": {change(func(s *scenario) {
+			s.release = func(r *bottle.Release) { r.Assets[1].Name = "ghist.tar.gz" }
+		}), "unexpected asset ghist.tar.gz"},
+		"bottle asset digest": {change(func(s *scenario) {
+			s.release = func(r *bottle.Release) { r.Assets[2].Digest = "sha256:" + strings.Repeat("f", 64) }
+		}), "asset ghist-" + released + ".arm64_linux.bottle.tar.gz is uploaded with digest"},
+		"asset not uploaded": {change(func(s *scenario) {
+			s.release = func(r *bottle.Release) { r.Assets[1].State = "starter" }
+		}), "is starter"},
+		"manifest swapped": {change(func(s *scenario) {
+			s.manifest = []byte(strings.Replace(string(manifestJSON(t, manifest)), `"1111`, `"ffff`, 1))
+		}), "asset bottles.json is uploaded with digest"},
+		"manifest of another revision": {change(func(s *scenario) {
+			s.bottles = func(m *bottle.Manifest) { m.Revision = headSHA }
+		}), "describes ghist " + released + " (" + headSHA},
+		"manifest of another source": {change(func(s *scenario) {
+			s.bottles = func(m *bottle.Manifest) { m.SourceSHA256 = strings.Repeat("0", 64) }
+		}), "describes"},
+		"bottles out of order": {change(func(s *scenario) {
+			s.bottles = func(m *bottle.Manifest) { m.Bottles[0], m.Bottles[1] = m.Bottles[1], m.Bottles[0] }
+		}), "bottle 0 is for \"arm64_linux\""},
+		"bottle missing": {change(func(s *scenario) {
+			s.bottles = func(m *bottle.Manifest) { m.Bottles = m.Bottles[:2] }
+		}), "has 2 bottles"},
+		"bottle cellar": {change(func(s *scenario) {
+			s.bottles = func(m *bottle.Manifest) { m.Bottles[1].Cellar = "/home/linuxbrew/.linuxbrew/Cellar" }
+		}), "has cellar"},
+		"manifest field": {change(func(s *scenario) {
+			s.manifest = []byte(`{"name":"ghist","rebuild":1}`)
+			s.release = func(r *bottle.Release) {
+				sum := sha256.Sum256([]byte(`{"name":"ghist","rebuild":1}`))
+				r.Assets[0].Digest = "sha256:" + hex.EncodeToString(sum[:])
+			}
+		}), "unknown"},
+		"unattested manifest": {change(func(s *scenario) { s.gh, _ = fakeGH(t, 1) }), "is not attested"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -274,11 +401,12 @@ func TestGitHubErrorsFailTheGuard(t *testing.T) {
 		failing, want string
 		rejected      bool
 	}{
-		"changed files": {"files", "cannot list the changed files", true},
-		"pull request":  {"pull", "cannot read the pull request", true},
-		"head":          {"head", "cannot read Formula/ghist.rb at " + headSHA, true},
-		"main":          {"main", "read Formula/ghist.rb on main", false},
-		"source tag":    {"tag", "resolve tag v" + released + " of shields/ghist", true},
+		"changed files":  {"files", "cannot list the changed files", true},
+		"pull request":   {"pull", "cannot read the pull request", true},
+		"head":           {"head", "cannot read Formula/ghist.rb at " + headSHA, true},
+		"main":           {"main", "read Formula/ghist.rb on main", false},
+		"source tag":     {"tag", "resolve tag v" + released + " of shields/ghist", true},
+		"bottle release": {"release", "read release ghist-" + released + " of " + tap, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -292,5 +420,31 @@ func TestGitHubErrorsFailTheGuard(t *testing.T) {
 				t.Errorf("error = %v, want one containing %q (a rejection: %t)\n%s", err, tc.want, tc.rejected, out)
 			}
 		})
+	}
+}
+
+func TestVerifiesTheAttestation(t *testing.T) {
+	t.Parallel()
+	s := valid()
+	var calls string
+	s.gh, calls = fakeGH(t, 0)
+	if _, out, err := s.run(t); err != nil {
+		t.Fatalf("rejected: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Fields(string(data))
+	want := []string{
+		"attestation", "verify", "bottles.json", "--repo", tap, "--signer-workflow", tap + "/.github/workflows/bottle.yml",
+		"--source-ref", "refs/heads/main", "--deny-self-hosted-runners",
+	}
+	if len(args) != len(want) || filepath.Base(args[2]) != want[2] {
+		t.Fatalf("gh %q, want %q", args, want)
+	}
+	args[2] = filepath.Base(args[2])
+	if !slices.Equal(args, want) {
+		t.Errorf("gh %q, want %q", args, want)
 	}
 }

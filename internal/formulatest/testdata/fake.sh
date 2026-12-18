@@ -22,5 +22,6 @@ fi
 case $1 in
 --prefix) echo "$root/prefix/${2##*/}" ;;
 list) [[ -f $root/installed ]] && grep -qxF "${3##*/}" "$root/installed" ;;
+info) cat "$root/info" 2>/dev/null || echo '{"formulae":[{"installed":[{"poured_from_bottle":true}]}]}' ;;
 *) ;;
 esac

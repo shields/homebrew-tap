@@ -18,10 +18,12 @@ limitations under the License.
 
 The tap pulls ghist and freshl. Every commit to `main` of these repositories
 that passes its CI is tagged `v0.YYYYMMDD.N` by a `tag` job in the repository
-itself. The tap’s scheduled `bump` workflow notices a newer tag and opens a pull
-request that moves the formula to it. Required checks verify the formula before
-GitHub merges the pull request. The source repositories hold no secrets,
-environments, or knowledge of the tap.
+itself. The tap’s scheduled `bottle` workflow notices a newer tag, builds the
+formula’s bottles, and publishes them in a tap release. Its scheduled `bump`
+workflow then opens a pull request that moves the formula to the tag, with a
+bottle block for that release. Required checks verify the formula and the
+release before GitHub merges the pull request. The source repositories hold no
+secrets, environments, or knowledge of the tap.
 
 mute-on-lock and Typeface/Off are not pulled. Their own pipelines push: the
 mute-on-lock pipeline publishes bottles, `release.json`, and `mute-on-lock.rb`
@@ -35,31 +37,65 @@ qualify them: `tools/test-bottle.sh` (`make test-bottle`) and
 1. A push to `main` of a source repository runs its CI. The `tag` job then runs
    if the commit is still the tip of `main`, and gitcalver pushes the tag. A
    superseded commit is skipped with a notice; any other failure fails the job.
-2. `bump` runs every 30 minutes and on demand (`workflow_dispatch`), one run at
+2. `bottle` runs at 15 and 45 minutes past each hour and on demand
+   (`workflow_dispatch`), one run at a time. Its `plan` job
+   (`release-tools bottle-plan`) takes, for each project, the greatest valid
+   `v0.*` tag (an annotated tag is peeled to its commit), as `bump` does, and
+   plans it unless that version is not newer than the formula on tap `main` or
+   the tap release `<name>-<version>` is already published. It renders
+   `packaging/homebrew/formula.rb.in` as it is at the tagged commit, filling
+   `@@VERSION@@`, `@@REVISION@@` (the commit), and `@@SOURCE_SHA256@@` (the
+   checksum of GitHub’s archive of the tag), validates the result, and passes it
+   on with that identity as the artifact `plan`.
+3. A `build` job for each planned project and bottle tag runs
+   `tools/build-bottle.sh` with a read-only token. It builds `arm64_sequoia` on
+   `macos-15`, and `arm64_linux` and `x86_64_linux` on Ubuntu 24.04 with the
+   Homebrew that the runner image ships. It audits the rendered formula,
+   installs it with `--build-bottle`, checks `--version`, runs `brew test`,
+   bottles it without a rebuild number, refuses a bottle that needs a fixed
+   cellar or holds a file outside its keg, pours the bottle back, and checks and
+   tests it again. Homebrew pours the bottle of an older macOS on a newer one,
+   so the oldest runner covers macOS 15 and later. The Linux bottles target the
+   runner’s glibc, 2.39, as Homebrew’s own Linux bottles do; on a system with an
+   older glibc, Homebrew installs its `glibc` formula to run them.
+4. A `publish` job for each project, the only job that writes, runs in the
+   environment `bottle`. `tools/publish-bottles.sh manifest` treats the build
+   output as data: it checks each bottle’s name and cellar and computes its
+   checksum, and writes `bottles.json`, the manifest of the project, version,
+   revision, source checksum, and one `{tag, cellar, sha256}` per bottle tag in
+   the order that `brew bottle` writes them. `actions/attest` signs a SLSA
+   provenance attestation of the manifest as an output of `bottle.yml` on
+   `main`. `tools/publish-bottles.sh release` deletes a draft that an earlier
+   run left, creates the release `<name>-<version>` as a draft with the manifest
+   and bottles, and publishes it, which makes it immutable.
+5. `bump` runs every 30 minutes and on demand (`workflow_dispatch`), one run at
    a time, in the environment `release`, which holds the App key. For each
-   project it takes the greatest valid `v0.*` tag (an annotated tag is peeled to
-   its commit) and does nothing unless that version is newer than the formula on
-   tap `main`.
-3. It renders `packaging/homebrew/formula.rb.in` as it is at the tagged commit,
-   filling `@@VERSION@@`, `@@REVISION@@` (the commit), and `@@SOURCE_SHA256@@`
-   (the checksum of GitHub’s archive of the tag), and validates the result.
-4. It closes older open release pull requests for the formula, commits the
+   project it takes the greatest valid tag and does nothing unless that version
+   is newer than the formula on tap `main`.
+6. It renders the formula as `plan` does. If the release `<name>-<version>` is
+   not published yet, it logs that it is waiting and stops. Otherwise it reads
+   the manifest, checks that it names the rendered source, and inserts the
+   bottle block after the `license` line, with `root_url` at the release and the
+   layout of `brew bottle --merge --write`.
+7. It closes older open release pull requests for the formula, commits the
    formula to `release/<name>-<version>` (cut from `main` after the closes, so a
    pull request that merged meanwhile fails the run before a branch exists),
    opens the pull request (`Add <name> <version>` or
    `Update <name> to <version>`), and enables squash auto-merge. It does nothing
    if an open pull request already has a newer version, and a rerun finishes
    whatever an earlier run left undone.
-5. `Check tap` and `Check release PR` pass, and GitHub merges.
+8. `Check tap` and `Check release PR` pass, and GitHub merges.
 
-A failure of one project does not stop the others, but the run fails. There are
-no retries: the next run, 30 minutes later or by hand, tries again.
+In both workflows, a failure of one project does not stop the others, but the
+run fails. There are no retries: the next run, 30 minutes later or by hand,
+tries again.
 
 `cmd/release-tools` is a Go program on the standard library only, with the
-subcommands `bump`, `guard`, and `test-formulae`; each takes its inputs from
-environment variables. Its linters come from the separate module `tools/lint`
-through `go tool -modfile`. `bump` reads the public source repositories with the
-job’s `GITHUB_TOKEN` and writes the tap with the App token in `GH_TOKEN`.
+subcommands `bottle-plan`, `bump`, `guard`, and `test-formulae`; each takes its
+inputs from environment variables. Its linters come from the separate module
+`tools/lint` through `go tool -modfile`. `bump` reads the public source
+repositories and the tap’s bottle releases with the job’s `GITHUB_TOKEN` and
+writes the tap with the App token in `GH_TOKEN`.
 
 ## Contracts
 
@@ -83,14 +119,17 @@ The source repository has `packaging/homebrew/formula.rb.in`.
   `  url "https://github.com/shields/<name>/archive/refs/tags/v@@VERSION@@.tar.gz"`
   and `  sha256 "@@SOURCE_SHA256@@"` at the top level, one `desc`, one
   `license`, and `homepage "https://msrl.dev/<name>"`.
-- It has no `version` line and no bottle fields.
+- It has no `version` line and no bottle fields. The tap inserts the bottle
+  block right after `license`, so nothing that `brew style` orders between them
+  follows `license`: no `revision`, `version_scheme`, `compatibility_version`,
+  `head` URL, `stable` or `livecheck` block, or `no_autobump!`.
 - Its test block contains
   `assert_equal "#{version} (@@REVISION@@)", shell_output("#{bin}/<name> --version").strip`.
 - It passes `brew style` and `brew audit --strict` once rendered. `desc` does
   not start with an article or the formula name, and is at most 80 characters.
 
-`bump` and `guard` refuse a rendering that breaks the placeholder, `url`,
-`sha256`, `version`, bottle, `desc`, `license`, and `homepage` rules. The
+`plan`, `bump`, and `guard` refuse a rendering that breaks the placeholder,
+`url`, `sha256`, `version`, bottle, `desc`, `license`, and `homepage` rules. The
 header, `brew style`, `brew audit --strict`, `desc` wording, and the `--version`
 identity are checked on the pull request by `make lint` and `test-formulae`.
 
@@ -114,11 +153,20 @@ satisfy all of these.
   mute-on-lock, or typefaceoff.
 - The only change is `Formula/<name>.rb` (`Casks/typefaceoff.rb` for
   typefaceoff), added or modified.
-- A formula equals, byte for byte, what `bump` renders for tag `v<version>` of a
+- A formula equals, byte for byte, what `bump` makes for tag `v<version>` of a
   pulled project (the same code), or the `mute-on-lock.rb` asset of the release
-  `v<version>` of mute-on-lock. The cask must already be on tap `main` and may
-  differ from it only in its `version` and `sha256` lines; `tools/test-cask.sh`
-  checks that they name the release’s disk image.
+  `v<version>` of mute-on-lock.
+- For a pulled project, the tap release `<name>-<version>` is published,
+  immutable, and created by `github-actions[bot]`, which only a workflow’s
+  `GITHUB_TOKEN` acts as. Its assets are exactly `bottles.json` and one bottle
+  per bottle tag, uploaded, with the digests that the manifest names. The
+  manifest names the rendered source and every bottle tag in order, with a
+  relocatable cellar, and `gh attestation verify` finds an attestation of it
+  signed by `bottle.yml` on `refs/heads/main` of the tap on a GitHub-hosted
+  runner. The bottle block is made from that manifest.
+- The cask must already be on tap `main` and may differ from it only in its
+  `version` and `sha256` lines; `tools/test-cask.sh` checks that they name the
+  release’s disk image.
 - The version (the one `version` line of the cask) is the branch version, and is
   newer than the one on tap `main`.
 
@@ -143,16 +191,25 @@ formula it:
   `TAP_BASE_REF`;
 - refuses an existing installation of the formula, like `make test-bottle`;
 - runs `brew audit --strict`;
+- if the formula has a bottle block, installs it, checks that `brew info` says
+  it was poured from a bottle, and then checks and uninstalls it as below;
 - installs with `--build-from-source`;
 - compares `--version` with `<version> (<commit>)`, where the commit is that of
   tag `v<version>` in `shields/<name>`, looked up with `GH_TOKEN`;
 - runs `brew test` and uninstalls.
 
+`Check tap` runs on macOS 27, so it also checks that the `arm64_sequoia` bottle
+pours on a later macOS. The Linux bottles are poured and tested by the `build`
+jobs that make them.
+
 ## Adding a project
 
 1. In the source repository, add `packaging/homebrew/formula.rb.in`, the
    `--version` behavior above, a `tag` job that tags each commit of `main` after
-   CI passes, and the tag ruleset below.
+   CI passes, and the tag ruleset below. The formula must build, pass
+   `brew test`, and pour on macOS 15 on Apple silicon and on Ubuntu 24.04 on
+   arm64 and x86_64: a version gets no bottles, and no pull request, unless all
+   three succeed.
 2. Add the name to `Pulled` in `internal/release/release.go`.
 
 The formula appears in the tap when the pull request for its first tag merges.
@@ -161,6 +218,11 @@ The formula appears in the tap when the pull request for its first tag merges.
 
 In this tap:
 
+- Turn on immutable releases. The guard rejects a bottle release that is not
+  immutable.
+- Create the environment `bottle`, with no secrets, and restrict its deployment
+  branches to `main`. Its `publish` job is the only one that can sign an
+  attestation of the bottle manifests.
 - Create the environment `release`, restrict its deployment branches to `main`,
   and add the secret `TAP_APP_PRIVATE_KEY` to it. The workflow mints a token for
   the App (client ID in `bump.yml`) limited to this repository, with contents
@@ -195,15 +257,36 @@ In each source repository:
 
 ## Accepted hazards
 
-- A release reaches the tap up to about 30 minutes after its tag.
-- Homebrew builds with its own `rust`, while source CI uses the repository’s
-  pinned toolchain. A bump of `rust-version` past Homebrew’s formula fails that
-  version’s tap pull request; versions after Homebrew catches up pass.
+- Homebrew builds the bottles with its own `rust`, while source CI uses the
+  repository’s pinned toolchain. A bump of `rust-version` past Homebrew’s
+  formula fails that version’s bottle builds; versions after Homebrew catches up
+  pass.
+- A version reaches the tap only with all three bottles. If it fails to build or
+  test on one platform, `bump` keeps waiting for its release and `bottle`
+  rebuilds it every 30 minutes, until a newer tag builds on all three.
+- A release reaches the tap up to about an hour after its tag: up to 30 minutes
+  until `bottle` runs, its builds, and up to 30 minutes until `bump` runs.
+- The bottles are no more trustworthy than the source tag: a build runs the
+  source’s build scripts, and the attestation proves only that `bottle.yml` on
+  `main` published the manifest. One `bottle` run builds every planned project,
+  and any job in a run can replace the run’s artifacts, so a build script of one
+  project can replace the bottles of another before its `publish` job attests
+  them. The bottles of each pulled project are therefore no more trustworthy
+  than the sources of all of them.
+- A leaked App key can publish a release `<name>-<version>` before `bottle`
+  does. The guard rejects it, because the App, not `github-actions[bot]`,
+  created it and its manifest is not attested, but that version can then never
+  get bottles: GitHub does not let the tag name of a deleted immutable release
+  be reused, so only a newer source tag reaches the tap. The names are
+  predictable, so the key can also publish releases for future versions and
+  block them the same way.
 - The source checksum is of GitHub’s generated tag archive. GitHub does not
-  guarantee that the archive stays stable; if it changed, the guard and the
-  build fail on the pull request, and `bump` rewrites the open pull request’s
-  formula on its next run. If the pull request had already merged, the formula
-  stays broken until the next release.
+  guarantee that the archive stays stable. If it changes after the release
+  `<name>-<version>` is published, the release’s manifest no longer names the
+  source: `bump` fails on every run, the guard rejects the pull request, and
+  `bottle` does not rebuild a published release, so the version waits for the
+  next tag. If the pull request had already merged, the bottles still pour, but
+  building from source fails until the next release.
 - `bump` requests auto-merge through GraphQL. GitHub refuses that for a pull
   request that already merges cleanly (no pending required checks), and the run
   fails with GitHub’s message; merge the pull request by hand. The required
@@ -217,10 +300,17 @@ In each source repository:
   malicious formula.
 - GitHub disables scheduled workflows of a public repository after 60 days
   without repository activity. If every project has been quiet that long,
-  re-enable `Bump` in the Actions tab, or a later release is never pulled.
+  re-enable `Bottle` and `Bump` in the Actions tab, or a later release is never
+  pulled.
 
 ## Recovery
 
+- A failed `bottle` run leaves at most a draft release, which the next run for
+  the same version replaces. A bad published bottle cannot be replaced, since
+  releases are immutable and bottles have no rebuild number: tag a new source
+  version. A release published while immutable releases were off fails the guard
+  and is never rebuilt; delete it and its tag, and the next run publishes the
+  version again.
 - A failed `bump` run leaves at most a branch, a commit, or a pull request
   without auto-merge. Rerun it, which continues from there. If the required
   checks have already passed, GitHub refuses auto-merge; merge the pull request
@@ -241,4 +331,5 @@ In each source repository:
 - A Typeface/Off release pull request that changes the cask beyond its `version`
   and `sha256` lines, such as with a new `depends_on`, fails the guard. Make
   that change first in a pull request by a person.
-- To stop all pulling, disable the `Bump` workflow.
+- To stop all pulling, disable the `Bump` workflow, and the `Bottle` workflow to
+  stop building.

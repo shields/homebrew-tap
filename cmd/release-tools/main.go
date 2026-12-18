@@ -1,10 +1,11 @@
 // Copyright © 2026 Michael Shields
 // SPDX-License-Identifier: Apache-2.0
 
-// Command release-tools runs the release steps of the Homebrew tap: bumping
-// the formulae of the pulled projects, guarding the pull requests that do it,
-// and testing the formulae. Each step reads its inputs from the GitHub Actions
-// environment and reports through its log and exit status.
+// Command release-tools runs the release steps of the Homebrew tap: planning
+// the bottles of the pulled projects, bumping their formulae, guarding the pull
+// requests that do it, and testing the formulae. Each step reads its inputs
+// from the GitHub Actions environment and reports through its log and exit
+// status.
 package main
 
 import (
@@ -36,6 +37,8 @@ func run(ctx context.Context, args []string, job *actions.Job, errLog *log.Logge
 		switch args[0] {
 		case "bump":
 			command = bump.Run
+		case "bottle-plan":
+			command = bump.Plan
 		case "guard":
 			command = guard.Run
 		case "test-formulae":
@@ -44,7 +47,7 @@ func run(ctx context.Context, args []string, job *actions.Job, errLog *log.Logge
 		}
 	}
 	if command == nil {
-		errLog.Print("Usage: release-tools <bump|guard|test-formulae>")
+		errLog.Print("Usage: release-tools <bump|bottle-plan|guard|test-formulae>")
 
 		return 2
 	}

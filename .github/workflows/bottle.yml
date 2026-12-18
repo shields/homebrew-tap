@@ -1,0 +1,143 @@
+# Copyright © 2026 Michael Shields
+# SPDX-License-Identifier: Apache-2.0
+
+name: Bottle
+on:
+  schedule:
+    - cron: "15,45 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    name: Plan bottles
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      projects: ${{ steps.plan.outputs.projects }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: plan
+        run: go run ./cmd/release-tools bottle-plan
+        env:
+          CGO_ENABLED: "0"
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+          GITHUB_TOKEN: ${{ github.token }}
+          PLAN_DIR: ${{ runner.temp }}/plan
+      - if: ${{ !cancelled() && steps.plan.outputs.projects != '[]' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan
+          if-no-files-found: error
+
+  # Building runs the source's build scripts, so this job holds only a
+  # read-only token, and the publish job treats its output as data.
+  build:
+    name: Build ${{ matrix.name }} for ${{ matrix.platform.tag }}
+    needs: plan
+    if:
+      ${{ !cancelled() && needs.plan.outputs.projects != '' &&
+      needs.plan.outputs.projects != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.plan.outputs.projects) }}
+        # The bottle of the oldest macOS runner also pours on every newer macOS.
+        # Ubuntu 24.04 has glibc 2.39, the version that Homebrew's own Linux
+        # bottles target; Homebrew installs its glibc on older systems.
+        platform:
+          - { tag: arm64_sequoia, runner: macos-15 }
+          - { tag: arm64_linux, runner: ubuntu-24.04-arm }
+          - { tag: x86_64_linux, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan
+      - name: Set up Homebrew
+        run: |
+          if [[ $RUNNER_OS == Linux ]]; then
+            echo /home/linuxbrew/.linuxbrew/bin >>"$GITHUB_PATH"
+            /home/linuxbrew/.linuxbrew/bin/brew update --quiet
+            /home/linuxbrew/.linuxbrew/bin/brew install --quiet jq ripgrep
+          else
+            brew update --quiet
+            brew install --quiet jq ripgrep
+          fi
+      - run:
+          ./tools/build-bottle.sh "$NAME" "$TAG" "$RUNNER_TEMP/plan"
+          "$RUNNER_TEMP/bottle"
+        env:
+          NAME: ${{ matrix.name }}
+          TAG: ${{ matrix.platform.tag }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bottle-${{ matrix.name }}-${{ matrix.platform.tag }}
+          path: ${{ runner.temp }}/bottle
+          if-no-files-found: error
+
+  # This is the only job that writes: it attests the manifest as the output of this
+  # workflow on main, which guard requires, and publishes the release.
+  publish:
+    name: Publish ${{ matrix.name }}
+    needs: [plan, build]
+    if:
+      ${{ !cancelled() && needs.plan.outputs.projects != '' &&
+      needs.plan.outputs.projects != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.plan.outputs.projects) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: bottle
+    permissions:
+      contents: write # Create the release.
+      id-token: write # Sign the attestation.
+      attestations: write # Store the attestation.
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: bottle-${{ matrix.name }}-*
+          path: ${{ runner.temp }}/bottles
+      - run:
+          ./tools/publish-bottles.sh manifest "$NAME" "$RUNNER_TEMP/plan"
+          "$RUNNER_TEMP/bottles" "$RUNNER_TEMP/release"
+        env:
+          NAME: ${{ matrix.name }}
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/bottles.json
+      - run: ./tools/publish-bottles.sh release "$RUNNER_TEMP/release"
+        env:
+          GH_TOKEN: ${{ github.token }}
