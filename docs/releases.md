@@ -19,11 +19,11 @@ limitations under the License.
 The tap pulls ghist and freshl. Every commit to `main` of these repositories
 that passes its CI is tagged `v0.YYYYMMDD.N` by a `tag` job in the repository
 itself. The tap’s scheduled `bottle` workflow notices a newer tag, builds the
-formula’s bottles, and publishes them in a tap release. Its scheduled `bump`
-workflow then opens a pull request that moves the formula to the tag, with a
-bottle block for that release. Required checks verify the formula and the
-release before GitHub merges the pull request. The source repositories hold no
-secrets, environments, or knowledge of the tap.
+formula’s bottles, and publishes them in a tap release. Its last job, `bump`,
+then opens a pull request that moves the formula to the tag, with a bottle block
+for that release. Required checks verify the formula and the release before
+GitHub merges the pull request. The source repositories hold no secrets,
+environments, or knowledge of the tap.
 
 mute-on-lock and Typeface/Off are not pulled. Their own pipelines push: the
 mute-on-lock pipeline publishes bottles, `release.json`, and `mute-on-lock.rb`
@@ -58,20 +58,20 @@ qualify them: `tools/test-bottle.sh` (`make test-bottle`) and
    so the oldest runner covers macOS 15 and later. The Linux bottles target the
    runner’s glibc, 2.39, as Homebrew’s own Linux bottles do; on a system with an
    older glibc, Homebrew installs its `glibc` formula to run them.
-4. A `publish` job for each project, the only job that writes, runs in the
-   environment `bottle`. `tools/publish-bottles.sh manifest` treats the build
-   output as data: it checks each bottle’s name and cellar and computes its
-   checksum, and writes `bottles.json`, the manifest of the project, version,
-   revision, source checksum, and one `{tag, cellar, sha256}` per bottle tag in
-   the order that `brew bottle` writes them. `actions/attest` signs a SLSA
-   provenance attestation of the manifest as an output of `bottle.yml` on
-   `main`. `tools/publish-bottles.sh release` deletes a draft that an earlier
-   run left, creates the release `<name>-<version>` as a draft with the manifest
-   and bottles, and publishes it, which makes it immutable.
-5. `bump` runs every 30 minutes and on demand (`workflow_dispatch`), one run at
-   a time, in the environment `release`, which holds the App key. For each
-   project it takes the greatest valid tag and does nothing unless that version
-   is newer than the formula on tap `main`.
+4. A `publish` job for each project, the only job that creates releases, runs in
+   the environment `bottle`. `tools/publish-bottles.sh manifest` treats the
+   build output as data: it checks each bottle’s name and cellar and computes
+   its checksum, and writes `bottles.json`, the manifest of the project,
+   version, revision, source checksum, and one `{tag, cellar, sha256}` per
+   bottle tag in the order that `brew bottle` writes them. `actions/attest`
+   signs a SLSA provenance attestation of the manifest as an output of
+   `bottle.yml` on `main`. `tools/publish-bottles.sh release` deletes a draft
+   that an earlier run left, creates the release `<name>-<version>` as a draft
+   with the manifest and bottles, and publishes it, which makes it immutable.
+5. The `bump` job runs last in every `bottle` run, even when nothing was planned
+   or a `publish` job failed, in the environment `release`, which holds the App
+   key. For each project it takes the greatest valid tag and does nothing unless
+   that version is newer than the formula on tap `main`.
 6. It renders the formula as `plan` does. If the release `<name>-<version>` is
    not published yet, it logs that it is waiting and stops. Otherwise it reads
    the manifest, checks that it names the rendered source, and inserts the
@@ -86,9 +86,8 @@ qualify them: `tools/test-bottle.sh` (`make test-bottle`) and
    whatever an earlier run left undone.
 8. `Check tap` and `Check release PR` pass, and GitHub merges.
 
-In both workflows, a failure of one project does not stop the others, but the
-run fails. There are no retries: the next run, 30 minutes later or by hand,
-tries again.
+A failure of one project does not stop the others, but the run fails. There are
+no retries: the next run, scheduled or by hand, tries again.
 
 `cmd/release-tools` is a Go program on the standard library only, with the
 subcommands `bottle-plan`, `bump`, `guard`, and `test-formulae`; each takes its
@@ -225,7 +224,7 @@ In this tap:
   attestation of the bottle manifests.
 - Create the environment `release`, restrict its deployment branches to `main`,
   and add the secret `TAP_APP_PRIVATE_KEY` to it. The workflow mints a token for
-  the App (client ID in `bump.yml`) limited to this repository, with contents
+  the App (client ID in `bottle.yml`) limited to this repository, with contents
   and pull requests write.
 - Require the checks `Check tap`, `Check release PR`, and
   `Check workflow security`, and “Require a pull request before merging” (no
@@ -263,9 +262,16 @@ In each source repository:
   pass.
 - A version reaches the tap only with all three bottles. If it fails to build or
   test on one platform, `bump` keeps waiting for its release and `bottle`
-  rebuilds it every 30 minutes, until a newer tag builds on all three.
-- A release reaches the tap up to about an hour after its tag: up to 30 minutes
-  until `bottle` runs, its builds, and up to 30 minutes until `bump` runs.
+  rebuilds it every 30 minutes, until a newer tag builds on all three. Every
+  `bottle` run fails meanwhile, which hides a failure of its `bump` job, so
+  check that job in each failed run.
+- A release reaches the tap up to about 45 minutes after its tag: up to 30
+  minutes until `bottle` runs, then its builds and the pull request’s checks.
+- `bump` runs only after every `build` and `publish` job of its run, and a
+  `bottle` run, scheduled or started by hand, waits for the one in progress. A
+  build that hangs until its 60-minute timeout, or waits for a runner, therefore
+  delays `bump` for every project, including the retry of a pull request for a
+  release that an earlier run published.
 - The bottles are no more trustworthy than the source tag: a build runs the
   source’s build scripts, and the attestation proves only that `bottle.yml` on
   `main` published the manifest. One `bottle` run builds every planned project,
@@ -300,21 +306,22 @@ In each source repository:
   malicious formula.
 - GitHub disables scheduled workflows of a public repository after 60 days
   without repository activity. If every project has been quiet that long,
-  re-enable `Bottle` and `Bump` in the Actions tab, or a later release is never
-  pulled.
+  re-enable `Bottle` in the Actions tab, or a later release is never pulled.
 
 ## Recovery
 
-- A failed `bottle` run leaves at most a draft release, which the next run for
-  the same version replaces. A bad published bottle cannot be replaced, since
-  releases are immutable and bottles have no rebuild number: tag a new source
-  version. A release published while immutable releases were off fails the guard
-  and is never rebuilt; delete it and its tag, and the next run publishes the
-  version again.
-- A failed `bump` run leaves at most a branch, a commit, or a pull request
-  without auto-merge. Rerun it, which continues from there. If the required
-  checks have already passed, GitHub refuses auto-merge; merge the pull request
-  by hand.
+- A failed `plan`, `build`, or `publish` job leaves at most a draft release,
+  which the next run for the same version replaces. A bad published bottle
+  cannot be replaced, since releases are immutable and bottles have no rebuild
+  number: tag a new source version. A release published while immutable releases
+  were off fails the guard and is never rebuilt; delete it and its tag, and the
+  next run publishes the version again.
+- A failed `bump` job leaves at most a branch, a commit, or a pull request
+  without auto-merge. Re-run only the `Bump formulae` job, which continues from
+  there; “Re-run failed jobs” would also redo the run’s failed builds and every
+  `publish` job after them, and a `publish` job fails if its release is already
+  published. If the required checks have already passed, GitHub refuses
+  auto-merge; merge the pull request by hand.
 - `bump` ignores a tag whose date does not exist or is in the future, such as
   `v0.29991231.1`. Once a formula with such a version has merged, deleting the
   tag is not enough, because only newer versions merge: an admin must push a fix
@@ -326,10 +333,11 @@ In each source repository:
   `bump` does not trigger it again: re-run the failed job. Its message says
   “rejected” even then.
 - Closing a release pull request, or turning off its auto-merge, does not hold
-  the version back: the next `bump` run opens it again or re-enables auto-merge.
-  Disable the `Bump` workflow, or tag a newer version, to stop that.
+  the version back: the next `bump` job opens it again or re-enables auto-merge.
+  Disable the `Bottle` workflow and cancel its unfinished runs, or tag a newer
+  version, to stop that.
 - A Typeface/Off release pull request that changes the cask beyond its `version`
   and `sha256` lines, such as with a new `depends_on`, fails the guard. Make
   that change first in a pull request by a person.
-- To stop all pulling, disable the `Bump` workflow, and the `Bottle` workflow to
-  stop building.
+- To stop all pulling and building, disable the `Bottle` workflow and cancel its
+  unfinished runs; disabling a workflow does not cancel them.

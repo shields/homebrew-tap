@@ -16,11 +16,12 @@ limitations under the License.
 
 # Shields’s Homebrew tap
 
-Homebrew packages for command-line utilities and macOS apps. Scheduled workflows
-in this tap notice new release tags of ghist and freshl, build their bottles,
-and open a pull request for each. The release pipelines of mute-on-lock and
-Typeface/Off open their own pull requests. Required checks verify each changed
-formula or cask against its source release before GitHub merges the update.
+Homebrew packages for command-line utilities and macOS apps. A scheduled
+workflow in this tap notices new release tags of ghist and freshl, builds their
+bottles, and opens a pull request for each. The release pipelines of
+mute-on-lock and Typeface/Off open their own pull requests. Required checks
+verify each changed formula or cask against its source release before GitHub
+merges the update.
 
 | Package                                       | Kind                                            |
 | --------------------------------------------- | ----------------------------------------------- |
