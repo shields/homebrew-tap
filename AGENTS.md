@@ -33,9 +33,9 @@ cask come from their own release pipelines, which open the PRs. Bottles must
 match the published executable checksum and identify the tested source commit.
 Pulled: for the newest tags of ghist and freshl, the scheduled `bottle` workflow
 builds bottles from the tag archive, attests their manifest, and publishes them
-in an immutable tap release; the scheduled `bump` workflow then opens formula
-PRs with the bottle block. The builds must report the revision of the tag. The
-`guard` check verifies the release PRs of both models and passes every other PR.
+in an immutable tap release; its last job, `bump`, then opens formula PRs with
+the bottle block. The builds must report the revision of the tag. The `guard`
+check verifies the release PRs of both models and passes every other PR.
 
 `make test` is mock-only: it runs `go test -race ./...` and the shell tests.
 

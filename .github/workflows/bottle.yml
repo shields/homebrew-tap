@@ -99,8 +99,9 @@ jobs:
           path: ${{ runner.temp }}/bottle
           if-no-files-found: error
 
-  # This is the only job that writes: it attests the manifest as the output of this
-  # workflow on main, which guard requires, and publishes the release.
+  # This is the only job that creates releases: it attests the manifest as the
+  # output of this workflow on main, which guard requires, and publishes the
+  # release.
   publish:
     name: Publish ${{ matrix.name }}
     needs: [plan, build]
@@ -141,3 +142,41 @@ jobs:
       - run: ./tools/publish-bottles.sh release "$RUNNER_TEMP/release"
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # Bump runs even when publish is skipped or fails, so that every run retries
+  # the pull request of a release that an earlier run published. It holds the
+  # App key, so it takes no artifact of this run, not even plan, and nothing
+  # from the Actions cache: the build scripts can write both.
+  bump:
+    name: Bump formulae
+    needs: [plan, publish]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: Iv23limjADpFCIWJGAfO
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: shields
+          repositories: homebrew-tap
+          permission-contents: write
+          permission-pull-requests: write
+      - run: go run ./cmd/release-tools bump
+        env:
+          CGO_ENABLED: "0"
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
