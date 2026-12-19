@@ -58,12 +58,12 @@ the shell tests without installing anything. `make setup`, `make test-bottle`,
 into the tap used by Homebrew. This ensures that local tests and CI test the
 working tree. `make test-bottle` qualifies mute-on-lock and `make test-cask`
 audits a changed Typeface/Off cask and checks that it pins the immutable
-release’s disk image. `make test-formulae` installs and removes the pulled
-formulae that changed since `origin/main`, from the bottle when the formula has
-one and then from source, uncommitted changes included, or all of them when
-anything outside `Formula/` and `Casks/` changed or `TAP_TEST_ALL=1`, and needs
-`GH_TOKEN` (any GitHub token that can read public repositories) when it selects
-a formula. Set `TAP_BASE_REF` to compare with another revision.
+release’s disk image. `make test-formulae` pours and removes the bottles of the
+pulled formulae that changed since `origin/main`, uncommitted changes included,
+or of all of them when anything outside `Formula/` and `Casks/` changed or
+`TAP_TEST_ALL=1`. It needs a host that the bottles pour on, and `GH_TOKEN` (any
+GitHub token that can read public repositories) when it selects a formula. Set
+`TAP_BASE_REF` to compare with another revision.
 
 How a version reaches the tap, the pull request checks, and the setup that they
 need are described in [docs/releases.md](docs/releases.md).

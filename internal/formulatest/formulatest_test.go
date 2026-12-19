@@ -22,9 +22,11 @@ import (
 )
 
 const (
-	v1       = "0.20261010.1"
-	v2       = "0.20261010.2"
-	revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	v1          = "0.20261010.1"
+	v2          = "0.20261010.2"
+	revision    = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	bottleBlock = "  bottle do\n    sha256 cellar: :any, arm64_sequoia: \"" +
+		"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"\n  end\n"
 )
 
 var fakeExe = sync.OnceValue(func() string {
@@ -144,7 +146,7 @@ func (a *tap) fixture(name, version string) {
 		"  url \"https://github.com/shields/" + name + "/archive/refs/tags/v" + version + ".tar.gz\"\n" +
 		"  sha256 \"" + strings.Repeat("c", 64) + "\"\n  resource \"dependency\" do\n" +
 		"    url \"https://github.com/shields/dependency/archive/refs/tags/v1.tar.gz\"\n" +
-		"    sha256 \"" + strings.Repeat("e", 64) + "\"\n  end\n"
+		"    sha256 \"" + strings.Repeat("e", 64) + "\"\n  end\n" + bottleBlock
 	a.write("Formula/"+name+".rb", text+"end\n")
 	a.mock("versions/"+name, version+" ("+revision+")\n")
 
@@ -213,13 +215,15 @@ func TestVerifiesPulledFormulae(t *testing.T) {
 	a.requireCalls(
 		"list --versions shields/tap/freshl",
 		"audit --strict --formula shields/tap/freshl",
-		"install --build-from-source shields/tap/freshl",
+		"install shields/tap/freshl",
+		"info --json=v2 shields/tap/freshl",
 		"--prefix shields/tap/freshl",
 		"test shields/tap/freshl",
 		"uninstall shields/tap/freshl",
 		"list --versions shields/tap/ghist",
 		"audit --strict --formula shields/tap/ghist",
-		"install --build-from-source shields/tap/ghist",
+		"install shields/tap/ghist",
+		"info --json=v2 shields/tap/ghist",
 		"--prefix shields/tap/ghist",
 		"test shields/tap/ghist",
 		"uninstall shields/tap/ghist",
@@ -267,7 +271,7 @@ func TestListExitStatusOtherThanOneFails(t *testing.T) {
 	a.requireCalls("list --versions shields/tap/ghist")
 }
 
-func TestBottledFormulaAndCasksAreNotSelected(t *testing.T) {
+func TestPushedFormulaAndCasksAreNotSelected(t *testing.T) {
 	t.Parallel()
 	a := newTap(t)
 	a.fixture("ghist", v1)
@@ -306,7 +310,7 @@ func TestUnknownFormulaFails(t *testing.T) {
 	}
 }
 
-func TestEverythingSkipsTheBottledFormula(t *testing.T) {
+func TestEverythingSkipsThePushedFormula(t *testing.T) {
 	t.Parallel()
 	a := newTap(t)
 	a.fixture("ghist", v1)
@@ -318,7 +322,7 @@ func TestEverythingSkipsTheBottledFormula(t *testing.T) {
 	}
 	for _, call := range a.brewCalls() {
 		if strings.Contains(call, "mute-on-lock") {
-			t.Errorf("brew call %q for the bottled formula", call)
+			t.Errorf("brew call %q for the pushed formula", call)
 		}
 	}
 }
@@ -457,7 +461,7 @@ func TestFaults(t *testing.T) {
 		{"tag is missing", func(a *tap) {
 			a.srv.On("GET", "/repos/shields/ghist/git/ref/tags/v"+v1, githubtest.NotFound)
 		}, "Cannot resolve tag v" + v1},
-		{"brew install fails", func(a *tap) { a.mock("fail", "install --build-from-source") }, "brew install"},
+		{"brew install fails", func(a *tap) { a.mock("fail", "install shields/tap/ghist") }, "brew install"},
 		{"brew audit fails", func(a *tap) { a.mock("fail", "audit --strict") }, "brew audit"},
 		{"brew test fails", func(a *tap) { a.mock("fail", "test shields/tap/ghist") }, "brew test"},
 	} {
@@ -489,42 +493,21 @@ func TestCancellationStopsTheRun(t *testing.T) {
 	a.requireCalls()
 }
 
-func (a *tap) bottle(name string) {
-	a.t.Helper()
-	path := filepath.Join(a.dir, "Formula", name+".rb")
-	text, err := os.ReadFile(path)
-	a.must(err)
-	block := "  bottle do\n    sha256 cellar: :any, arm64_sequoia: \"" + strings.Repeat("d", 64) + "\"\n  end\n"
-	a.must(os.WriteFile(path, []byte(strings.Replace(string(text), "  resource", block+"  resource", 1)), 0o600))
-}
-
-func TestPoursABottledFormulaFirst(t *testing.T) {
+func TestFormulaWithoutABottleFails(t *testing.T) {
 	t.Parallel()
 	a := newTap(t)
 	a.fixture("ghist", v1)
-	a.bottle("ghist")
+	path := filepath.Join(a.dir, "Formula", "ghist.rb")
+	text, err := os.ReadFile(path)
+	a.must(err)
+	a.must(os.WriteFile(path, []byte(strings.Replace(string(text), bottleBlock, "", 1)), 0o600))
 	a.commit()
 
-	if err := a.run("TAP_TEST_ALL=1"); err != nil {
-		t.Fatalf("%v\n%s", err, a.out)
-	}
-
-	a.requireCalls(
-		"list --versions shields/tap/ghist",
-		"audit --strict --formula shields/tap/ghist",
-		"install shields/tap/ghist",
-		"info --json=v2 shields/tap/ghist",
-		"--prefix shields/tap/ghist",
-		"test shields/tap/ghist",
-		"uninstall shields/tap/ghist",
-		"install --build-from-source shields/tap/ghist",
-		"--prefix shields/tap/ghist",
-		"test shields/tap/ghist",
-		"uninstall shields/tap/ghist",
-	)
+	a.requireError(a.run("TAP_TEST_ALL=1"), "Formula/ghist.rb has no bottle block")
+	a.requireCalls()
 }
 
-func TestBottledFormulaBuiltFromSourceFails(t *testing.T) {
+func TestFormulaBuiltFromSourceFails(t *testing.T) {
 	t.Parallel()
 	for name, info := range map[string]string{
 		"built":         `{"formulae":[{"installed":[{"poured_from_bottle":false}]}]}`,
@@ -536,7 +519,6 @@ func TestBottledFormulaBuiltFromSourceFails(t *testing.T) {
 			t.Parallel()
 			a := newTap(t)
 			a.fixture("ghist", v1)
-			a.bottle("ghist")
 			a.commit()
 			a.mock("info", info)
 

@@ -186,20 +186,29 @@ passes; it tests all of them when there is no such run or its commit is not an
 ancestor, and then checks versions against the commit before the push. For each
 formula it:
 
+- refuses a formula without a bottle block;
 - checks that the version is not a downgrade from the merge base with
   `TAP_BASE_REF`;
 - refuses an existing installation of the formula, like `make test-bottle`;
 - runs `brew audit --strict`;
-- if the formula has a bottle block, installs it, checks that `brew info` says
-  it was poured from a bottle, and then checks and uninstalls it as below;
-- installs with `--build-from-source`;
+- installs the formula and checks that `brew info` says it was poured from a
+  bottle;
 - compares `--version` with `<version> (<commit>)`, where the commit is that of
   tag `v<version>` in `shields/<name>`, looked up with `GH_TOKEN`;
 - runs `brew test` and uninstalls.
 
-`Check tap` runs on macOS 27, so it also checks that the `arm64_sequoia` bottle
-pours on a later macOS. The Linux bottles are poured and tested by the `build`
-jobs that make them.
+It does not build from source: the `build` jobs of `bottle` built the formula
+from source on all three platforms before the release pull request existed. A
+change that a person makes to a pulled formula is therefore not built by any
+check: it is tested with the bottle that the formula names, so an `install`
+method that no longer builds passes. `bump` replaces the whole formula at the
+next release.
+
+`Check tap` runs on macOS 27, so it checks that the `arm64_sequoia` bottle pours
+on a later macOS. The Linux bottles are poured and tested by the `build` jobs
+that make them. On a host that no bottle pours on, such as an Intel Mac,
+`make test-formulae` fails: Homebrew builds the formula from source there, and
+the failed run leaves it installed.
 
 ## Adding a project
 

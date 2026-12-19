@@ -3,8 +3,8 @@
 
 // Package formulatest implements the test-formulae subcommand: it selects the
 // pulled formulae that a change affects and checks each one against the commit
-// of its tag with Homebrew. It pours the bottle when the formula has one, then
-// builds from source, and tests and uninstalls each installation.
+// of its tag with Homebrew: it pours the formula's bottle, tests it, and
+// uninstalls it. The build jobs of the Bottle workflow build it from source.
 package formulatest
 
 import (
@@ -37,8 +37,8 @@ const (
 
 var formulaPattern = regexp.MustCompile(`^Formula/([^/]+)\.rb$`)
 
-// bottled is the formula that test-bottle.sh qualifies; it is not pulled.
-const bottled = "mute-on-lock"
+// pushed is the formula that test-bottle.sh qualifies; it is not pulled.
+const pushed = "mute-on-lock"
 
 // Run implements the test-formulae subcommand. Run it from the root of the
 // tap. TAP_TEST_ALL=1 tests every pulled formula; otherwise it tests the pulled
@@ -123,7 +123,7 @@ func (r *runner) selectedFormulae(ctx context.Context) ([]string, error) {
 	var names []string
 	outside := false
 	for _, path := range append(strings.Split(changed, "\x00"), strings.Split(untracked, "\x00")...) {
-		if path == "" || path == formula.Path(bottled) || strings.HasPrefix(path, "Casks/") {
+		if path == "" || path == formula.Path(pushed) || strings.HasPrefix(path, "Casks/") {
 			continue
 		}
 		match := formulaPattern.FindStringSubmatch(path)
@@ -181,6 +181,9 @@ func (r *runner) testFormula(ctx context.Context, name string) error {
 		return fmt.Errorf("Cannot read %s: %w", path, err)
 	}
 	text := string(data)
+	if !formula.HasBottle(text) {
+		return fmt.Errorf("%s has no bottle block", path)
+	}
 	candidate, err := formula.Version(text, name)
 	if err != nil {
 		return err
@@ -199,42 +202,21 @@ func (r *runner) testFormula(ctx context.Context, name string) error {
 	if err = r.brew(ctx, "audit", "--strict", "--formula", tapFormula); err != nil {
 		return err
 	}
-	installed := installation{name: name, tapFormula: tapFormula, candidate: candidate, revision: revision}
-	if formula.HasBottle(text) {
-		// Homebrew pours the bottle of an older macOS on a newer one.
-		if err = r.brew(ctx, "install", tapFormula); err != nil {
-			return err
-		}
-		if err = r.checkPoured(ctx, tapFormula); err != nil {
-			return err
-		}
-		if err = r.checkAndUninstall(ctx, installed); err != nil {
-			return err
-		}
+	// Homebrew pours the bottle of an older macOS on a newer one.
+	if err = r.brew(ctx, "install", tapFormula); err != nil {
+		return err
 	}
-	if err = r.brew(ctx, "install", "--build-from-source", tapFormula); err != nil {
+	if err = r.checkPoured(ctx, tapFormula); err != nil {
+		return err
+	}
+	if err = r.checkInstalled(ctx, name, tapFormula, candidate, revision); err != nil {
+		return err
+	}
+	if err = r.brew(ctx, "test", tapFormula); err != nil {
 		return err
 	}
 
-	return r.checkAndUninstall(ctx, installed)
-}
-
-// installation is a formula that test-formulae has installed and the release
-// that it must identify.
-type installation struct {
-	name, tapFormula, candidate, revision string
-}
-
-func (r *runner) checkAndUninstall(ctx context.Context, i installation) error {
-	err := r.checkInstalled(ctx, i.name, i.tapFormula, i.candidate, i.revision)
-	if err != nil {
-		return err
-	}
-	if err = r.brew(ctx, "test", i.tapFormula); err != nil {
-		return err
-	}
-
-	return r.brew(ctx, "uninstall", i.tapFormula)
+	return r.brew(ctx, "uninstall", tapFormula)
 }
 
 type brewKeg struct {
