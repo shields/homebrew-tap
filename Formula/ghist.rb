@@ -4,21 +4,28 @@
 class Ghist < Formula
   desc "Opinionated git log replacement with a Unicode graph"
   homepage "https://msrl.dev/ghist"
-  url "https://github.com/shields/ghist/archive/refs/tags/v0.20261217.2.tar.gz"
-  sha256 "537e2200dc8f9506b054f2da48cb0f73ca3ada3c1ae844ebec0c1872059cc9f2"
+  url "https://github.com/shields/ghist/archive/refs/tags/v0.20261219.1.tar.gz"
+  sha256 "66f73bb29c2e3f6cfdc80acf764b5ef2f08afaac71585c440e4389098a2ebb51"
   license "Apache-2.0"
+
+  bottle do
+    root_url "https://github.com/shields/homebrew-tap/releases/download/ghist-0.20261219.1"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "89b24e121f7fb04ffb2181fa4480c950a0e9fe4aa80dd9b23fa24c7a280e15b1"
+    sha256 cellar: :any,                 arm64_linux:   "f253379d9bf3cfbeb8784840a0c27953a6fa401815aabab13c967b7cfba1cd1d"
+    sha256 cellar: :any,                 x86_64_linux:  "cb82ecf96272a1d87802970516849dbf53fbbab577f4b42912dc9d951690b4ca"
+  end
 
   depends_on "rust" => :build
   uses_from_macos "git"
 
   def install
-    ENV["GHIST_BUILD_VERSION"] = "#{version} (b3b1dbc399eb2787e4022b4faf295b4848207198)"
+    ENV["GHIST_BUILD_VERSION"] = "#{version} (39bd1a81a9a98d823b11e4d6470d245369f45f57)"
     system "cargo", "install", *std_cargo_args
     generate_completions_from_executable(bin/"ghist", "--completions", shells: [:bash, :zsh])
   end
 
   test do
-    assert_equal "#{version} (b3b1dbc399eb2787e4022b4faf295b4848207198)", shell_output("#{bin}/ghist --version").strip
+    assert_equal "#{version} (39bd1a81a9a98d823b11e4d6470d245369f45f57)", shell_output("#{bin}/ghist --version").strip
     assert_match "#compdef ghist", (zsh_completion/"_ghist").read
     assert_match "ghist", (bash_completion/"ghist").read
 
