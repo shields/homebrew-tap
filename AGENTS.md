@@ -56,7 +56,7 @@ publishing it, and Homebrew enforces the checksum on download. CI runs it after
 
 `make test-formulae` qualifies the pulled formulae that changed since
 `TAP_BASE_REF` (default `origin/main`), or all of them with `TAP_TEST_ALL=1`. It
-refuses an existing installation, pours the bottle when the formula has one,
-builds from source, and checks each time that `--version` names the commit of
-the tag. It uses real Homebrew and needs `GH_TOKEN`. CI runs it after
-`make test-cask`.
+refuses an existing installation and a formula without a bottle block, pours the
+bottle, and checks that `--version` names the commit of the tag. It uses real
+Homebrew on a host that a bottle pours on, and needs `GH_TOKEN`. CI runs it
+after `make test-cask`.
