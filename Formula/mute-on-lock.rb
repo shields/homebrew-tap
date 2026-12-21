@@ -4,8 +4,8 @@
 class MuteOnLock < Formula
   desc "Mute speakers when macOS locks while leaving headphones playing"
   homepage "https://github.com/shields/mute-on-lock"
-  url "https://github.com/shields/mute-on-lock/archive/refs/tags/v0.20261217.1.tar.gz"
-  sha256 "f903141070efe2a91966b74cecc0a1890a27ac1b013d69bdff29e9437599459d"
+  url "https://github.com/shields/mute-on-lock/archive/refs/tags/v0.20261221.1.tar.gz"
+  sha256 "d5bd14b31f9facbb4fd9704d00002040ef9e5903c15fb21a74bcff333cb00db6"
   license "Apache-2.0"
 
   bottle do
