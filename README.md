@@ -49,10 +49,19 @@ Run `brew update` and `brew upgrade` to get a release, then
 source project owns its versioning. Every Homebrew build reports its version and
 source revision with `--version`.
 
-For development, install Go (the version in `go.mod`), Bun (the version in
-`.github/workflows/check.yml`, whose `bun fmt` formats the Markdown, JSON, and
-YAML), and Homebrew, then run `make ci-setup` and `make lint test`. The release
-tooling is the Go program in `cmd/release-tools`; `make test` runs its tests
+For development, install Go (the version in `go.mod`), Bun, and Homebrew, then
+run `make ci-setup` and `make lint test`. `make setup`, `make lint` and
+`make fmt` depend on `bun-install`, a phony target that runs `bun install` on
+every make and changes nothing when the install is current. It installs the Bun
+that `package.json` pins for this platform in its `@oven/bun-*` entry, checks
+its version, and `make` then runs it. The install runs a Bun from outside
+`node_modules` unless the installed build is the pinned version. Before it
+installs, make checks that `packageManager` equals this platform's pin; the
+frozen lockfile rejects another platform's pin that disagrees with `bun.lock`. A
+build whose binary does not run is reported with a message to remove
+`node_modules/@oven/BUILD/package.json` and run make again, then
+`bun pm cache rm` if that fails, not repaired. The release tooling is the Go
+program in `cmd/release-tools`; `make test` runs its tests
 (`go test -race ./...`) and the shell tests without installing anything.
 `make setup`, `make test-bottle`, `make test-cask`, and `make test-formulae`
 register the local repository as `shields/tap` when it is untapped and copy the
