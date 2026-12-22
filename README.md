@@ -49,21 +49,22 @@ Run `brew update` and `brew upgrade` to get a release, then
 source project owns its versioning. Every Homebrew build reports its version and
 source revision with `--version`.
 
-For development, install Go (the version in `go.mod`), Bun, and Homebrew, then
-run `make ci-setup` and `make lint test`. The release tooling is the Go program
-in `cmd/release-tools`; `make test` runs its tests (`go test -race ./...`) and
-the shell tests without installing anything. `make setup`, `make test-bottle`,
-`make test-cask`, and `make test-formulae` register the local repository as
-`shields/tap` when it is untapped and copy the checked-out formulae and cask
-into the tap used by Homebrew. This ensures that local tests and CI test the
-working tree. `make test-bottle` qualifies mute-on-lock and `make test-cask`
-audits a changed Typeface/Off cask and checks that it pins the immutable
-release’s disk image. `make test-formulae` pours and removes the bottles of the
-pulled formulae that changed since `origin/main`, uncommitted changes included,
-or of all of them when anything outside `Formula/` and `Casks/` changed or
-`TAP_TEST_ALL=1`. It needs a host that the bottles pour on, and `GH_TOKEN` (any
-GitHub token that can read public repositories) when it selects a formula. Set
-`TAP_BASE_REF` to compare with another revision.
+For development, install Go (the version in `go.mod`), Bun (the version in
+`.github/workflows/check.yml`, whose `bun fmt` formats the Markdown, JSON, and
+YAML), and Homebrew, then run `make ci-setup` and `make lint test`. The release
+tooling is the Go program in `cmd/release-tools`; `make test` runs its tests
+(`go test -race ./...`) and the shell tests without installing anything.
+`make setup`, `make test-bottle`, `make test-cask`, and `make test-formulae`
+register the local repository as `shields/tap` when it is untapped and copy the
+checked-out formulae and cask into the tap used by Homebrew. This ensures that
+local tests and CI test the working tree. `make test-bottle` qualifies
+mute-on-lock and `make test-cask` audits a changed Typeface/Off cask and checks
+that it pins the immutable release’s disk image. `make test-formulae` pours and
+removes the bottles of the pulled formulae that changed since `origin/main`,
+uncommitted changes included, or of all of them when anything outside `Formula/`
+and `Casks/` changed or `TAP_TEST_ALL=1`. It needs a host that the bottles pour
+on, and `GH_TOKEN` (any GitHub token that can read public repositories) when it
+selects a formula. Set `TAP_BASE_REF` to compare with another revision.
 
 How a version reaches the tap, the pull request checks, and the setup that they
 need are described in [docs/releases.md](docs/releases.md).

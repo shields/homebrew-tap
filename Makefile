@@ -20,7 +20,6 @@ GO_SOURCES := cmd internal
 
 .PHONY: setup ci-setup setup-tap build lint fmt test run
 setup: setup-tap
-	bun install --frozen-lockfile
 	lefthook install
 
 ci-setup:
@@ -35,7 +34,7 @@ build: lint
 
 lint: actions-lock-verify-local
 	./tools/check-notices.sh
-	bunx --no-install prettier --check .
+	bun fmt --no-script --check
 	shellcheck --external-sources --source-path=SCRIPTDIR $(SHELL_SCRIPTS)
 	shfmt -d $(SHELL_SCRIPTS)
 	set -euo pipefail; unformatted="$$($(GO_TOOL) gofumpt -l $(GO_SOURCES))"; \
@@ -46,7 +45,7 @@ lint: actions-lock-verify-local
 	if [[ -d .github/workflows ]]; then zizmor --persona pedantic --strict-collection .; fi
 
 fmt:
-	bunx --no-install prettier --write .
+	bun fmt --no-script
 	shfmt -w $(SHELL_SCRIPTS)
 	$(GO_TOOL) gofumpt -w $(GO_SOURCES)
 	./tools/style.sh --fix
