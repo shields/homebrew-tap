@@ -67,6 +67,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAP_BASE_REF: ${{ steps.base.outputs.ref }}
           TAP_TEST_ALL: ${{ steps.base.outputs.all }}
+  check-linux:
+    name: Check tap on Linux (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: tools/lint/go.sum
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
+      # The runner image has Homebrew but not on the PATH. The tap's
+      # qualification of bottles and casks stays on the macOS job.
+      - name: Install the tools that lint and test run
+        run: |
+          echo /home/linuxbrew/.linuxbrew/bin >>"$GITHUB_PATH"
+          /home/linuxbrew/.linuxbrew/bin/brew install --quiet shellcheck shfmt zizmor ripgrep
+      - run: make actions-lock-install
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: make lint test
   security:
     name: Check workflow security
     runs-on: ubuntu-26.04

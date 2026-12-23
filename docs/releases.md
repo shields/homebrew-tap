@@ -235,7 +235,8 @@ In this tap:
   and add the secret `TAP_APP_PRIVATE_KEY` to it. The workflow mints a token for
   the App (client ID in `bottle.yml`) limited to this repository, with contents
   and pull requests write.
-- Require the checks `Check tap`, `Check release PR`, and
+- Require the checks `Check tap`, `Check tap on Linux (ubuntu-26.04)`,
+  `Check tap on Linux (ubuntu-26.04-arm)`, `Check release PR`, and
   `Check workflow security`, and “Require a pull request before merging” (no
   approvals), in ruleset 24866922. Do not make the App a bypass actor: without
   the pull request requirement, a leaked App key could push a commit that passed
