@@ -4,8 +4,8 @@
 class Ghist < Formula
   desc "Opinionated git log replacement with a Unicode graph"
   homepage "https://msrl.dev/ghist"
-  url "https://github.com/shields/ghist/archive/refs/tags/v0.20261224.2.tar.gz"
-  sha256 "c3b24416d2a8f67e539d78589a32150b727632d014ca479f143d69ed2a422b28"
+  url "https://github.com/shields/ghist/archive/refs/tags/v0.20261225.1.tar.gz"
+  sha256 "2b96339088ef86bcde5c66d979bb82271f8cade3427500e919ae73dbd2778b10"
   license "Apache-2.0"
 
   bottle do
