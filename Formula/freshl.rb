@@ -4,8 +4,8 @@
 class Freshl < Formula
   desc "Modern ls replacement with git awareness"
   homepage "https://msrl.dev/freshl"
-  url "https://github.com/shields/freshl/archive/refs/tags/v0.20261224.1.tar.gz"
-  sha256 "5009955707c16f8882811c3b80d11fba5ccc8ec4964493806d5ede59c4b3d77e"
+  url "https://github.com/shields/freshl/archive/refs/tags/v0.20261225.1.tar.gz"
+  sha256 "505c3bb74eb6ca761c440cdb48dfa0ae807377fa35a888df87f9388232568bed"
   license "Apache-2.0"
 
   bottle do
