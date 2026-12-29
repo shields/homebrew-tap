@@ -4,28 +4,28 @@
 class Ghist < Formula
   desc "Opinionated git log replacement with a Unicode graph"
   homepage "https://msrl.dev/ghist"
-  url "https://github.com/shields/ghist/archive/refs/tags/v0.20261225.1.tar.gz"
-  sha256 "2b96339088ef86bcde5c66d979bb82271f8cade3427500e919ae73dbd2778b10"
+  url "https://github.com/shields/ghist/archive/refs/tags/v0.20261229.1.tar.gz"
+  sha256 "41b3ba154cdeee17b0c4fc810e01a3b50866979aeedf1d97011f72f63558f959"
   license "Apache-2.0"
 
   bottle do
-    root_url "https://github.com/shields/homebrew-tap/releases/download/ghist-0.20261225.1"
-    sha256 cellar: :any_skip_relocation, arm64_sequoia: "26c05aa8a51a24060ebf37876341e82cfe5502585b3be38d8b0ac4c6337ca999"
-    sha256 cellar: :any,                 arm64_linux:   "b15207ba80bb504cb69265bd95ed7533144b6266a2a33ba4fd18699d0cd3e7da"
-    sha256 cellar: :any,                 x86_64_linux:  "73dce671c55c0cec2a9618fb74e6f50709df73feb4e4c25a27346aa7ac16a2f8"
+    root_url "https://github.com/shields/homebrew-tap/releases/download/ghist-0.20261229.1"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "ac1712cc21fdf235ffe82b69278fe633f3b90d3e61d641c75682b33f815ace89"
+    sha256 cellar: :any,                 arm64_linux:   "89ebc84fa2609fbb9b51d133d15393e4ffa877f963b3eec5eab36ed1809fab99"
+    sha256 cellar: :any,                 x86_64_linux:  "feee66fc4f50cef4a47eaaf9be06245fcf939b0177d2ba39e7c7b6085d0fb4f0"
   end
 
   depends_on "rust" => :build
   uses_from_macos "git"
 
   def install
-    ENV["GHIST_BUILD_VERSION"] = "#{version} (1b2858be95aa8bb228595a9a6d809b36b68930f0)"
+    ENV["GHIST_BUILD_VERSION"] = "#{version} (471b3d926975046b345864f3d788ebc075db3270)"
     system "cargo", "install", *std_cargo_args
     generate_completions_from_executable(bin/"ghist", "--completions", shells: [:bash, :zsh])
   end
 
   test do
-    assert_equal "#{version} (1b2858be95aa8bb228595a9a6d809b36b68930f0)", shell_output("#{bin}/ghist --version").strip
+    assert_equal "#{version} (471b3d926975046b345864f3d788ebc075db3270)", shell_output("#{bin}/ghist --version").strip
     assert_match "#compdef ghist", (zsh_completion/"_ghist").read
     assert_match "ghist", (bash_completion/"ghist").read
 
