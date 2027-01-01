@@ -4,13 +4,13 @@
 class MuteOnLock < Formula
   desc "Mute speakers when macOS locks while leaving headphones playing"
   homepage "https://github.com/shields/mute-on-lock"
-  url "https://github.com/shields/mute-on-lock/archive/refs/tags/v0.20261223.4.tar.gz"
-  sha256 "cac935bea4d8b767f1e6e502b6dae6df57a2579c160311e1f4ab401e724cbc63"
+  url "https://github.com/shields/mute-on-lock/archive/refs/tags/v0.20270101.1.tar.gz"
+  sha256 "37b4e286df1eaf3a6cedfc42c05d1e111f36f415f55504d1abac106d514476e5"
   license "Apache-2.0"
 
   bottle do
-    root_url "https://github.com/shields/mute-on-lock/releases/download/v0.20261223.4"
-    sha256 cellar: :any_skip_relocation, arm64_golden_gate: "fdcfc4e75cdc876fa0206b55d6cc088d31a9cdb2caf2e3bde60ed426142dd8b0"
+    root_url "https://github.com/shields/mute-on-lock/releases/download/v0.20270101.1"
+    sha256 cellar: :any_skip_relocation, arm64_golden_gate: "f0e4dab8c6b383a440e22ececfe6964f2ef46981244a2cecdbda02f955ca1798"
   end
 
   depends_on xcode: ["27.0", :build]
@@ -29,7 +29,7 @@ class MuteOnLock < Formula
     ENV["SWIFT_BUILD_FLAGS"] = "--disable-sandbox"
     ENV["SWIFT_ARGUMENT_PARSER_PATH"] = (buildpath/"swift-argument-parser").to_s
     ENV["VERSION"] = version.to_s
-    ENV["REVISION"] = "8715b052d807b0f29f26c5c1729e7b872d152e1a"
+    ENV["REVISION"] = "016f2a418110c617acfee9eae04a05690df063da"
     # A local dependency graph avoids fetching stale remote pins.
     rm "Package.resolved"
     system "make", "build"
@@ -47,7 +47,7 @@ class MuteOnLock < Formula
   end
 
   test do
-    assert_equal "#{version} (8715b052d807b0f29f26c5c1729e7b872d152e1a)", shell_output("#{bin}/mute-on-lock --version").strip
+    assert_equal "#{version} (016f2a418110c617acfee9eae04a05690df063da)", shell_output("#{bin}/mute-on-lock --version").strip
     assert_match "Mute speaker and unidentified outputs", shell_output("#{bin}/mute-on-lock --help")
   end
 end
